@@ -3,3 +3,6 @@ build/
 *.elf
 *.map
 *.zip
+*.pem
+*.key
+__pycache__/

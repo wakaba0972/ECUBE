@@ -61,7 +61,7 @@ void setup(){
   Serial.println("n=next, p=previous; front/back tilt 35 deg for 1.5 s (repeat), roll <= 15 deg");
   selectAnimation(settingsDefault());
 }
-void loop(){int tilt=tiltInput();int change=input();if(!change)change=tilt;if(change)selectAnimation(settingsNext(indexNow,change));if(settingsService() && indexNow==SETTINGS_SCENE)selectAnimation(settingsNext(indexNow,1));if(!active){delay(50);return;}if(indexNow==SETTINGS_SCENE){
+void loop(){int tilt=tiltInput();int change=input();if(!change)change=tilt;if(change && !settingsNetworkBusy())selectAnimation(settingsNext(indexNow,change));if(settingsService() && indexNow==SETTINGS_SCENE)selectAnimation(settingsNext(indexNow,1));if(!active){delay(50);return;}if(indexNow==SETTINGS_SCENE){
   // No worker wakeups or continuous DMA on this static page.
   active->snapshot();if(settingsFrameDirty())displayFrame(*active);delay(10);return;
 }uint32_t now=micros();stepDt=min(.1f,(now-prevUs)*1e-6f);prevUs=now;xSemaphoreGive(go);uint32_t t=micros();displayFrame(*active);sumDraw+=micros()-t;xSemaphoreTake(done,portMAX_DELAY);sumUpdate+=updateUs;active->snapshot();++frames;if(frames>=60){uint32_t elapsed=micros()-windowUs;Serial.printf("%s FPS=%.2f update=%.2fms draw=%.2fms heap=%u\n",registry[indexNow].name,frames*1e6f/elapsed,sumUpdate/(frames*1000.f),sumDraw/(frames*1000.f),(unsigned)ESP.getFreeHeap());frames=sumUpdate=sumDraw=0;windowUs=micros();}if(settingsLowHeat()){uint32_t elapsed=micros()-now;if(elapsed<LOW_HEAT_FRAME_US)delay((LOW_HEAT_FRAME_US-elapsed+999)/1000);}delay(1);}

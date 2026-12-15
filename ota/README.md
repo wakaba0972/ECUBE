@@ -1,0 +1,1 @@
+Signed latest.json and versions.json are generated only by the release workflow. Do not edit manually. Catalog lists the latest 20 compatible signed releases, with a signed SHA-256 and size for each firmware.bin. A verified 404 before the first publication is normal.

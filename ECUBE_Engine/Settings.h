@@ -20,3 +20,5 @@ void settingsApplyPower();
 bool settingsLowHeat();
 
 void settingsBootCheck();
+
+bool settingsNetworkBusy();
