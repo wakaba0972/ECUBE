@@ -22,3 +22,7 @@ bool settingsLowHeat();
 void settingsBootCheck();
 
 bool settingsNetworkBusy();
+
+void settingsDailyCheck(bool settingsScene);
+bool settingsInstallRequested();
+void settingsInstallReady();

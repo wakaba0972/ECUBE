@@ -1,7 +1,9 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
-void firmwareBootCheck(const char* ssid,const char* password,bool enabled);
+bool firmwareBootCheck(const char* ssid,const char* password);
+bool networkSyncHttpClock();
+bool networkClockUsable();
 const char* firmwareCheckStatus();
 void networkEventsInit();
 void networkResetDiagnostics();

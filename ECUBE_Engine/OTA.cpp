@@ -9,7 +9,6 @@
 #include <mbedtls/pk.h>
 #include <mbedtls/sha256.h>
 #include <cJSON.h>
-#include <Preferences.h>
 #include <atomic>
 #include <memory>
 #include <cstring>
@@ -110,11 +109,8 @@ bool otaRefresh(char* result,size_t cap){
  if(!readIndex()){snprintf(result,cap,"No valid signed catalog (missing or invalid)");return false;}
  snprintf(result,cap,"%u verified versions; latest v%s",count,entries[0].version);return true;
 }
-bool otaInstall(uint32_t build,bool manual,char* result,size_t cap){
- // Always refresh and reverify the signed catalog before an installation.
- if(!otaRefresh(result,cap))return false;
- FirmwareEntry e={};for(unsigned i=0;i<count;i++)if(entries[i].build==build)e=entries[i];
- if(!e.build||build==ECUBE_BUILD||(!manual&&build<=ECUBE_BUILD)){snprintf(result,cap,"Version not eligible");return false;}
+static bool installLatest(const FirmwareEntry& e,bool bootDisplay,char* result,size_t cap){
+ if(e.build<=ECUBE_BUILD){snprintf(result,cap,"Version not eligible");return false;}
  const esp_partition_t* running=esp_ota_get_running_partition();const esp_partition_t* target=esp_ota_get_next_update_partition(nullptr);
  if(!running||!target||running==target||running->size!=SLOT||target->size!=SLOT||e.size>target->size){snprintf(result,cap,"OTA partition mismatch");return false;}
  ProgressGuard pg;progress=0;
@@ -129,24 +125,31 @@ bool otaInstall(uint32_t build,bool manual,char* result,size_t cap){
   if(millis()-start>300000)return false;
   int n=esp_http_client_read(c.h,(char*)buffer.get(),min((uint32_t)4096,e.size-used));if(n<=0)return false;
   if(mbedtls_sha256_update(&sha.ctx,buffer.get(),n)!=0||esp_ota_write(w.handle,buffer.get(),n)!=ESP_OK)return false;
-  used+=n;int p=used*99/e.size;if(p!=progress.load()){progress=p;if(!manual && p/5!=lastLcdProgress){lastLcdProgress=p/5;otaBootProgress(p);}Serial.printf("OTA %d%% (%lu/%lu) heap=%u\n",p,(unsigned long)used,(unsigned long)e.size,(unsigned)ESP.getFreeHeap());}delay(1);
+  used+=n;int p=used*99/e.size;if(p!=progress.load()){progress=p;if(bootDisplay && p/5!=lastLcdProgress){lastLcdProgress=p/5;otaBootProgress(p);}Serial.printf("OTA %d%% (%lu/%lu) heap=%u\n",p,(unsigned long)used,(unsigned long)e.size,(unsigned)ESP.getFreeHeap());}delay(1);
  }
  // For chunked transfers, require end-of-message and no trailing bytes.
  if(!esp_http_client_is_complete_data_received(c.h)){char extra;int n=esp_http_client_read(c.h,&extra,1);if(n!=0||!esp_http_client_is_complete_data_received(c.h))return false;}
  c.close();uint8_t hash[32],expected[32];if(mbedtls_sha256_finish(&sha.ctx,hash)!=0||!hexDecode(e.sha256,expected,32)||memcmp(hash,expected,32))return false;
  esp_err_t end=esp_ota_end(w.handle);w.active=false;if(end!=ESP_OK){Serial.printf("OTA image invalid: %s\n",esp_err_to_name(end));return false;}
- bool disable=manual&&build!=entries[0].build,oldAuto=true;Preferences prefs;
- if(disable){if(!prefs.begin("ecube",false))return false;oldAuto=prefs.getBool("ota_auto",true);if(prefs.putBool("ota_auto",false)!=1){prefs.end();return false;}}
  esp_err_t rc=esp_ota_set_boot_partition(target);
- if(disable){if(rc!=ESP_OK)prefs.putBool("ota_auto",oldAuto);prefs.end();}
  if(rc!=ESP_OK){Serial.printf("OTA boot select: %s\n",esp_err_to_name(rc));return false;}
  progress=100;snprintf(result,cap,"Installed v%s; rebooting",e.version);Serial.println(result);return true;
 }
-void otaBootUpdate(){
- if(!otaKeyReady())return;char msg[120];
- if(!otaRefresh(msg,sizeof msg)){Serial.println(msg);bootLine("[WARN] OTA index unavailable",rgb(255,180,70));return;}
- if(entries[0].build<=ECUBE_BUILD){bootLine("[ OK ] Firmware up to date",rgb(100,255,150));return;}
- uint32_t target=entries[0].build;bootLine("[INFO] Downloading firmware",rgb(100,255,150));
- if(otaInstall(target,false,msg,sizeof msg)){bootLine("[ OK ] OTA installed",rgb(100,255,150));delay(500);ESP.restart();}
- Serial.println(msg);bootLine("[WARN] OTA failed; old firmware",rgb(255,180,70));
+bool otaUpdateLatest(bool bootDisplay,bool (*prepareInstall)(),bool& installed,char* result,size_t cap){
+ installed=false;
+ if(!otaRefresh(result,cap))return false;
+ const FirmwareEntry latest=entries[0];
+ if(latest.build<=ECUBE_BUILD){snprintf(result,cap,latest.build==ECUBE_BUILD?"Firmware up to date (v%s)":"No newer signed release (current v%s)",ECUBE_VERSION);return true;}
+ if(prepareInstall&&!prepareInstall()){snprintf(result,cap,"Cannot safely pause animation; update deferred");return false;}
+ if(bootDisplay)bootLine("[INFO] Downloading firmware",rgb(100,255,150));
+ installed=installLatest(latest,bootDisplay,result,cap);
+ return installed;
+}
+bool otaBootUpdate(){
+ char msg[120];bool installed=false;
+ bool ok=otaUpdateLatest(true,nullptr,installed,msg,sizeof msg);
+ Serial.println(msg);
+ if(installed){bootLine("[ OK ] OTA installed",rgb(100,255,150));delay(500);ESP.restart();}
+ bootLine(ok?"[ OK ] Firmware up to date":"[WARN] OTA check failed",ok?rgb(100,255,150):rgb(255,180,70));
+ return ok;
 }

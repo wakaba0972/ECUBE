@@ -94,13 +94,10 @@ int64_t httpTime(const char* url){
 }
 bool syncClock(){
  if(plausible(time(nullptr))){if(clockSource==NoClock)clockSource=RunningClock;return true;}
+ // HTTP Date was attempted first. Keep short NTP as a fallback only when
+ // no plausible running clock exists, then try the previous TLS time.
  configTime(0,0,"time.google.com","time.cloudflare.com","pool.ntp.org");
  uint32_t started=millis();while(!plausible(time(nullptr))&&millis()-started<3000)delay(50);
- if(plausible(time(nullptr))){clockSource=NtpClock;return true;}
- // HTTP only supplies a rough clock. Never download firmware over HTTP.
- Serial.println("NTP timeout; trying HTTP Date");
- const char* urls[]={"http://www.google.com/","http://www.cloudflare.com/"};
- for(const char* url:urls){int64_t t=httpTime(url);if(applyTime(t,HttpClock))return true;}
  if(plausible(time(nullptr))){clockSource=NtpClock;return true;}
  return applyTime(savedTime(),SavedClock);
 }
@@ -178,16 +175,28 @@ const char* networkClockSource(){
  switch(clockSource.load()){case NtpClock:return "NTP";case HttpClock:return "HTTP Date (approximate)";case BrowserClock:return "Browser (approximate)";case SavedClock:return "Saved time (approximate)";case TlsClock:return "GitHub HTTPS Date";case RunningClock:return "Running clock";default:return "Not synchronized";}
 }
 bool networkSetBrowserTime(int64_t t){return applyTime(t,BrowserClock);}
+bool networkSyncHttpClock(){
+ const char* urls[]={"http://www.google.com/","http://www.cloudflare.com/"};
+ for(const char* url:urls){int64_t t=httpTime(url);if(applyTime(t,HttpClock))return true;}
+ return false;
+}
+bool networkClockUsable(){
+ int source=clockSource.load();
+ return plausible(time(nullptr))&&(source==HttpClock||source==TlsClock||source==BrowserClock||source==NtpClock);
+}
 bool networkGitHubProbe(char* result,size_t capacity,bool extraHosts){
  if(WiFi.status()!=WL_CONNECTED){snprintf(result,capacity,"Router WiFi not connected");return false;}
  IPAddress ip;
- if(!prepareDns(ip)){
+ bool dnsOK=prepareDns(ip);
+ // Apply saved DNS policy and STA route before attempting HTTP Date.
+ networkSyncHttpClock();
+ if(!dnsOK){
   // Sample IP from the user's nslookup: diagnostic only, never used for TLS/OTA.
   bool reachable=tcpProbe(IPAddress(185,199,108,133));
   snprintf(result,capacity,reachable?"DNS failed; direct TCP 443 OK":"DNS failed; sample IP TCP 443 failed");return false;
  }
  if(!tcpProbe(ip)){snprintf(result,capacity,"DNS OK; TCP 443 failed");return false;}
- if(!syncClock()){snprintf(result,capacity,"Time sync failed (NTP/HTTP); use browser sync");return false;}
+ if(!syncClock()){snprintf(result,capacity,"Time sync failed (HTTP/NTP); use browser sync");return false;}
  Serial.printf("Clock: %s epoch=%lld\n",networkClockSource(),(long long)time(nullptr));
  Serial.printf("GitHub DNS: %s\n",ip.toString().c_str());
  String url="https://raw.githubusercontent.com/" ECUBE_GITHUB_REPO "/main/ota/latest.json";
@@ -212,24 +221,24 @@ bool networkGitHubProbe(char* result,size_t capacity,bool extraHosts){
  else snprintf(result,capacity,"GitHub HTTP %d",code);
  return false;
 }
-void firmwareBootCheck(const char* ssid,const char* password,bool enabled){
+bool firmwareBootCheck(const char* ssid,const char* password){
  const esp_partition_t* current=esp_ota_get_running_partition();
  const esp_partition_t* next=esp_ota_get_next_update_partition(nullptr);
  Serial.printf("OTA partition: current=%s size=%u next=%s size=%u\n",current?current->label:"none",current?(unsigned)current->size:0,next?next->label:"none",next?(unsigned)next->size:0);
- if(!current||!next||current==next||current->size!=0x1e0000||next->size!=0x1e0000){report("[WARN] OTA partition mismatch",false);return;}
+ if(!current||!next||current==next||current->size!=0x1e0000||next->size!=0x1e0000){report("[WARN] OTA partition mismatch",false);return false;}
  bootLine("[ OK ] OTA partitions",rgb(100,255,150));
- if(!enabled){report("[SKIP] Auto check disabled",true);return;}
- if(!ssid||!*ssid){report("[SKIP] No router WiFi",true);return;}
+ if(!ssid||!*ssid){report("[SKIP] No router WiFi",true);return false;}
  RadioGuard cleanup;networkEventsInit();networkResetDiagnostics();
  WiFi.persistent(false);displayBacklight(false);delay(100);
- if(!WiFi.mode(WIFI_STA)){displayBacklight(true);report("[WARN] STA mode failed",false);return;}
+ if(!WiFi.mode(WIFI_STA)){displayBacklight(true);report("[WARN] STA mode failed",false);return false;}
  WiFi.setTxPower(WIFI_POWER_8_5dBm);displayBacklight(true);WiFi.setAutoReconnect(false);
  Serial.printf("STA: SSID=\"%s\", password length=%u\n",ssid,(unsigned)strlen(password));
  WiFi.begin(ssid,password);
  uint32_t started=millis();while(WiFi.status()!=WL_CONNECTED && millis()-started<15000)delay(50);
- if(WiFi.status()!=WL_CONNECTED){Serial.printf("STA timeout: status=%d reason=%d associated=%d\n",(int)WiFi.status(),networkDisconnectReason(),networkAssociated());report("[WARN] WiFi timeout",false);return;}
+ if(WiFi.status()!=WL_CONNECTED){Serial.printf("STA timeout: status=%d reason=%d associated=%d\n",(int)WiFi.status(),networkDisconnectReason(),networkAssociated());report("[WARN] WiFi timeout",false);return false;}
  Serial.printf("STA: IP=%s RSSI=%d dBm\n",WiFi.localIP().toString().c_str(),WiFi.RSSI());
  networkPrintRoute();
  bootLine("[ OK ] Router WiFi",rgb(100,255,150));
- if(otaKeyReady()){otaBootUpdate();}else {char result[100];bool ok=networkGitHubProbe(result,sizeof result);Serial.println(result);report(ok?"[ OK ] GitHub HTTPS":"[WARN] GitHub HTTPS failed",ok);bootLine("[INFO] OTA key not configured",rgb(255,180,70));}
+ if(otaKeyReady()){bool ok=otaBootUpdate();snprintf(status,sizeof status,"%s",ok?"Firmware check complete":"OTA check failed (see Serial)");return ok;}
+ char result[100];bool ok=networkGitHubProbe(result,sizeof result);Serial.println(result);report(ok?"[ OK ] GitHub HTTPS":"[WARN] GitHub HTTPS failed",ok);bootLine("[INFO] OTA key not configured",rgb(255,180,70));snprintf(status,sizeof status,"OTA signing key not configured");return false;
 }

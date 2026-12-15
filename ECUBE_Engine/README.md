@@ -135,7 +135,7 @@ Hold front/back pitch at least 35 degrees with absolute roll at most 15 degrees 
 Pitch navigation repeats every 1500 ms while pitch is at least 35 degrees and absolute roll is at most 15 degrees. ASCII Rain mirrors individual glyphs horizontally before optical reflection; random column layout and fall direction are unchanged. Hardware verification pending.
 
 ### v0.45 - Wi-Fi settings and boot console
-- Sixth page: WiFi Settings. Opens a password-protected ESP32 SoftAP with a fresh random password each entry. Connect to the displayed SSID, then browse to the displayed AP IP (normally http://192.168.4.1). Browser HTTP Basic login: user `ecube`, password same as AP. The AP and webserver close when leaving this page. Saved router credentials are used in STA mode at boot and remain active while animations run. If no credentials are configured, Wi-Fi is off outside settings. HTTP is local, not HTTPS; do not expose the settings server to the internet.
+- Sixth page: WiFi Settings. Opens a password-protected ESP32 SoftAP with a fixed eight-digit password (v0.66: 12345678). Connect to the displayed SSID, then browse to the displayed AP IP (normally http://192.168.4.1). Browser HTTP Basic login: user `ecube`, password same as AP. The AP and webserver close when leaving this page. Saved router credentials are used in STA mode at boot and remain active while animations run. If no credentials are configured, Wi-Fi is off outside settings. HTTP is local, not HTTPS; do not expose the settings server to the internet.
 - Web form configures 2.4 GHz router SSID/password, animation ordering, enabled animations and boot default. Settings saved in NVS (not encrypted by this firmware). At least one animation must be enabled and the boot default must be enabled. Settings page is always last and cannot be disabled to prevent lockout. Empty password keeps existing password for same SSID; use clear checkbox for open networks. A new SSID clears the old password.
 - Boot console draws initialization status as each step completes and holds the final screen for one second before starting the configured animation. Keep device upright during IMU calibration. Text is mirrored for prism viewing. Display initialization must succeed before any on-screen logs are possible.
 - Existing 1.5s pitch navigation, roll guard, serial navigation and animation sources preserved. Wi-Fi can reduce free heap and frame rate; check on hardware with Lenia. No OTA implemented yet.
@@ -200,3 +200,7 @@ Keep the typewriter signature and one-second hold, then fade both rows to black 
 - Removed Boids source and registry entry; five animations plus Wi-Fi page 2.
 - NVS cfg4 migrates cfg3/cfg2/cfg1, preserving remaining order, credentials, power and brightness (where stored). If Boids was the boot default, select the first remaining animation.
 - Other behavior unchanged.
+
+## Current scene set
+
+Lenia, Terrain and Cross have been removed. Four animations remain: ASCII Rain, ASCII Aquarium V2, ASCII Christmas and ASCII Snow Globe. Wi-Fi Settings stays at position 2. NVS cfg7 migrates surviving scene order and default from older layouts, preserving router credentials and power/brightness. If the previous default was removed, the first remaining scene becomes the default. Earlier scene descriptions above are historical.

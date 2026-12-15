@@ -12,7 +12,7 @@ constexpr float BASE_SCALE=2.f, MAX_SCALE=5.7f, GROWTH_CURVE_MAX=7.5f, SHAKE_SEC
 constexpr float FALL_SPEED=36.f, FALL_ACCEL=48.f;
 constexpr float FALL_SWAY=16.f, FALL_OMEGA=4.5f, FALL_TILT=.23f;
 constexpr int MEALS_TO_GROW=8;
-constexpr float FOOD_INTERVAL_MIN=8.f, FOOD_INTERVAL_MAX=12.f; // normal viewing cadence
+constexpr float FOOD_INTERVAL_MIN=16.f, FOOD_INTERVAL_MAX=22.f; // normal viewing cadence
 constexpr float GROWTH_POWER=2.6f, GROW_SPEED=4.f, FINAL_GROW_SECONDS=.25f, SHRINK_SPEED=12.f;
 constexpr float TEXT_SCALE=1.6f, STAR_SCALE=.8f;
 constexpr float TEXT_ADVANCE=10.f, STAR_GAP=3.f, STAR_RAISE=5.f;
@@ -225,7 +225,7 @@ class Aquarium final:public Animation {
 
  void spawnFood(){for(auto& f:food)if(!f.active){float wx=randf(30,210),lo,hi;if(!slice(wx,12,lo,hi))return;f={wx,lo+2.f,randf(1.0f,1.85f),true,random(0,3)==0};return;}}
  public:
- bool begin() override {Serial.println("Aquarium v0.50 | pitch navigation | food 8-12 s");Serial.printf("IMU status: %s | WHO_AM_I=0x%02X | axes=%d,%d | last a=(%.3f,%.3f,%.3f) g\n",imuStatus,imuID,AQUARIUM_IMU_X_AXIS,AQUARIUM_IMU_Y_AXIS,lastAccel[0],lastAccel[1],lastAccel[2]);updateGravity(0.f,true);compose();snapshot();return true;}
+ bool begin() override {Serial.println("Aquarium v0.50 | pitch navigation | food 16-22 s");Serial.printf("IMU status: %s | WHO_AM_I=0x%02X | axes=%d,%d | last a=(%.3f,%.3f,%.3f) g\n",imuStatus,imuID,AQUARIUM_IMU_X_AXIS,AQUARIUM_IMU_Y_AXIS,lastAccel[0],lastAccel[1],lastAccel[2]);updateGravity(0.f,true);compose();snapshot();return true;}
  void update(float dt) override {
    dt=fmaxf(0.f,fminf(dt,.1f));t=fmodf(t+dt,TAU*100.f);
    updateGravity(dt);
@@ -269,8 +269,20 @@ class Aquarium final:public Animation {
    float goalY=target?target->y-(mouthY()-y):105.f+25.f*sinf(t*.65f);
    y=approach(y,goalY,speed*.68f*dt);clampFish();
    if(canEat){
-     for(auto& f:food)if(f.active){float dx=f.x-mouthX(),dy=f.y-mouthY();float reach=9.f+f.size*2.f;
-       if(dx*dx+dy*dy<reach*reach){
+     // The head is a capsule from the rendered mouth to the rendered eye.
+     // Both food and fish are in gravity-aligned world coordinates.
+     const float mx=mouthX(), my=mouthY();
+     const float ex=x+bodyX(1);
+     const float ey=y-scale*1.35f+1.5f*sinf(t*7.f+.3f);
+     const float vx=ex-mx, vy=ey-my;
+     const float len2=vx*vx+vy*vy;
+     for(auto& f:food)if(f.active){
+       const float u=fmaxf(0.f,fminf(1.f,((f.x-mx)*vx+(f.y-my)*vy)/fmaxf(len2,.0001f)));
+       const float dx=f.x-(mx+u*vx), dy=f.y-(my+u*vy);
+       // Taper toward the smaller eye glyph; include pellet radius.
+       const float headRadius=3.5f*scale*(BODY_RATIO[0]+u*(BODY_RATIO[1]-BODY_RATIO[0]));
+       const float reach=headRadius+3.5f*f.size;
+       if(dx*dx+dy*dy<=reach*reach){
          f.active=false;
          // Keep stages 0–5; the sixth pellet targets stage 8 directly.
          meals=(meals==5)?MEALS_TO_GROW:meals+1;

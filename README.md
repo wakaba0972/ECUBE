@@ -1,4 +1,4 @@
-# ECUBE Engine v0.65 — signed OTA preview
+# ECUBE Engine v0.66 — signed OTA preview
 
 Target: ESP32-PICO-D4 / 4 MiB Flash, Arduino ESP32 3.3.12, 2 x 1,966,080-byte app slots. Existing animations, clock fallback, DNS policy, NVS configuration, and official SDK CA bundle preserved. No external library installation expected. ESP32 compile and hardware testing are still required.
 
@@ -27,7 +27,7 @@ If the remote is empty, initialize Git from this directory (not the inner Arduin
 ```powershell
 git init
 git add .
-git commit -m "ECUBE v0.65 signed OTA preview"
+git commit -m "ECUBE v0.66 signed OTA preview"
 git branch -M main
 git remote add origin https://github.com/wakaba0972/ECUBE.git
 git push -u origin main
@@ -37,24 +37,72 @@ If remote already has commits, clone it and copy the source into that working tr
 
 ## 3. Web management
 
-Enter the second scene, wait 3 seconds. NEW: the `ECUBE` AP is WPA2-protected with a randomly generated 12-character password displayed on the third line (changes each session). The IP remains 192.168.4.1; ignore any saved open-network profile and reconnect. This intentionally replaces the open AP to protect firmware/settings access. Router credentials and automatic update preference are preserved in NVS. Firmware tab: current version, auto update (default true), Refresh versions, select compatible release, Install selected version, progress. Manual non-latest installation disables automatic updates before changing the boot slot. Re-enable to resume auto update. Local AP-only access and form token remain required; AP+STA and tilt/idle lock while updating remain active. No OTA access on router interface. After installing a version, the device restarts; the AP closes and its password changes when reopened.
+Enter the second scene, wait 3 seconds. NEW: the `ECUBE` AP is WPA2-protected with the fixed eight-digit password `12345678` displayed on the third line. The IP remains 192.168.4.1; ignore any saved open-network profile and reconnect. This fixed password is a convenience measure, not a strong secret (it is public in source); nearby users who know it can access local settings. Router credentials remain in NVS. Firmware tab shows current/latest signed version, status and progress, with only **Update to Latest** (a fresh check and installation if newer). Historical selection, downgrade, and auto-update preferences are removed; an existing `ota_auto=false` is ignored. The button remains available after an up-to-date check because a new release may appear later. AP-only access, form token, AP+STA and tilt/idle locking remain in place. After installation the device restarts.
+
+Automatic checks run on every boot and at Taiwan midnight (UTC+8). If the midnight check fails, retry once at 00:05, then wait until the next midnight. Each connection attempt uses saved router credentials and a 15 s connection timeout. HTTP Date is attempted on every connected check, with running time/NTP/saved time as TLS bootstrap fallbacks; verified HTTPS Date refreshes the clock. With no usable clock, retry once five minutes after the boot check starts, then every 24 hours with a single five-minute retry until synchronized. No saved SSID means no network attempt. Busy network/Web jobs defer scheduled checks until safe. During scheduled checks, animations keep rendering; once a newer signed release is confirmed, the loop frees the active animation at a frame boundary and displays OTA progress. A failed installation recreates the scene (its simulation state restarts). Wi-Fi is turned off after standalone checks; active settings AP is retained. Manual checks do not consume the daily retry allowance. Serial logs show the next Taiwan deadline or relative uptime.
 
 ## 4. Publish first release after successful USB test
 
 ```powershell
-git tag v0.65
-git push origin v0.65
+git tag v0.66
+git push origin v0.66
 ```
 
-The tag must match `ECUBE_VERSION` and `ECUBE_BUILD` in `Version.h`. Release workflow builds the tagged commit, validates the key against tagged and main public-key headers, verifies prior index, signs the bounded catalog, publishes `firmware.bin` and signed `manifest.json`, then commits signed `ota/latest.json` and `ota/versions.json` to main. It does not publish untagged development builds. If main is protected, allow the appropriate workflow write or publish the generated index via your reviewed process. If index push fails after the release is created, recover via a reviewed commit of the generated signed index or a NEW release; do not overwrite a released tag. GitHub Raw caching can delay visibility. Keep release tags/assets immutable. Current firmware uses `versions.json` as the single source of truth for latest and manual versions. No GitHub REST API request from the device.
+The tag must match `ECUBE_VERSION` and `ECUBE_BUILD` in `Version.h`. Release workflow builds the tagged commit, validates the key against tagged and main public-key headers, verifies prior index, signs the bounded catalog, publishes `firmware.bin` and signed `manifest.json`, then commits signed `ota/latest.json` and `ota/versions.json` to main. It does not publish untagged development builds. If main is protected, allow the appropriate workflow write or publish the generated index via your reviewed process. If index push fails after the release is created, recover via a reviewed commit of the generated signed index or a NEW release; do not overwrite a released tag. GitHub Raw caching can delay visibility. Keep release tags/assets immutable. Current firmware uses `versions.json` as the single source of truth for the latest eligible version. No GitHub REST API request from the device.
 
-After publishing v0.65, Refresh versions should show v0.65 current. To test upgrading, first `git pull --ff-only` to preserve the workflow's catalog commits; set version `0.66` and build `66` in Version.h, make a small visible/testable change, commit/push main, ensure CI passes, then tag/push v0.66. Restart v0.65 with auto-update enabled; test manual downgrade to v0.65 and confirm auto-update is off. Do NOT publish v0.64 and earlier as selectable versions (no OTA). Catalog retains latest 20 signed releases; prior releases can be archived on GitHub.
+After publishing a release, Update to Latest should report up to date when running that version. To test upgrading from keyed v0.65, publish v0.66 with the same signing key and restart v0.65 . For subsequent releases first `git pull --ff-only` to preserve catalog commits, increment Version.h version/build, commit/push, verify CI and tag. Do NOT publish v0.64 and earlier as selectable versions (no OTA). Catalog retains latest 20 signed releases.
 
 ## 5. Safety and test limits
 
 - HTTPS via verified SDK CA bundle, no insecure TLS or HTTP firmware transfers. NTP/HTTP/browser time only bootstraps TLS; application-level ECDSA P-256 signature authenticates catalog and SHA-256 binds firmware bytes. Redirects restricted to HTTPS GitHub raw/release asset hosts. HTTP Date cannot authorize installation.
-- Stream 4 KiB blocks into inactive app slot; compare exact signed size and SHA-256; validate ESP image via esp_ota_end; only then select boot partition. Transfer failures leave running firmware selected. Manual downgrade allowed only to signed compatible catalog versions >=65. NVS and partition table not rewritten. No download of merged image/bootloader.
-- This does not yet guarantee automatic recovery from a new firmware that successfully installs but crashes after reboot. ESP-IDF bootloader rollback config, health checks, anti-replay/anti-rollback policy and recovery testing are not implemented; old signed versions remain valid by design. An approximate clock or old cached signed catalog is not proof of freshness. Keep USB access; verify both directions of OTA and interruption during download before gifting. No remote production release until tested. If needed use USB with v0.64 or keyed v0.65 to recover. Do not enable secure boot/eFuse features casually.
+- Stream 4 KiB blocks into inactive app slot; compare exact signed size and SHA-256; validate ESP image via esp_ota_end; only then select boot partition. Transfer failures leave running firmware selected. Only the newest signed catalog entry can be installed, and only when its build exceeds the running build. NVS and partition table not rewritten. No download of merged image/bootloader.
+- This does not yet guarantee automatic recovery from a new firmware that successfully installs but crashes after reboot. ESP-IDF bootloader rollback config, health checks, anti-replay/anti-rollback policy and recovery testing are not implemented; old signed versions remain valid by design. An approximate clock or old cached signed catalog is not proof of freshness. Keep USB access; verify upgrades and rejection of downgrade attempts and interruption during download before gifting. No remote production release until tested. If needed use USB with v0.64 or keyed v0.65 to recover. Do not enable secure boot/eFuse features casually.
 - No changes have been made to the remote repository by this package. Workflow publication, ESP32 build, memory consumption, timeouts, redirect handling and real flash writes require verification. Keep stable power because prior hardware experienced brownouts. No guarantee of actual app size until compiling.
 
 See NETWORK_HISTORY.md for previous network troubleshooting and the inner README for earlier engine details.
+
+## v0.67 — ASCII Christmas
+
+Added a sixth animation (`Christmas.cpp`) with a procedural 3D Christmas tree,
+spiral garland, colored ornaments, gold ASCII star, five wrapped gifts, snowfall,
+and continuous camera orbit. Entry starts at an empty scene; tree grows over
+7 seconds and decoration/gift reveal completes around 11 seconds. Orbit period
+is approximately 27 seconds. The finished scene continues rather than resetting.
+Rendering uses the existing 40×30 ASCII cell grid, depth testing and mirrored
+anti-aliased glyph strips. No full framebuffer or new libraries are required.
+
+The new scene is appended to the existing animation order. Wi-Fi remains fixed
+at page 2. Settings migrate from cfg4 (or older layouts) to cfg5; legacy Boids
+ID 5 is discarded before the new Christmas ID is appended. Old settings records
+are left intact for downgrade compatibility; changes saved under cfg5 will not
+be visible to older firmware using cfg4. The public signing key in this ZIP is
+still a template: retain your actual `OtaPublicKey.h` when merging this version.
+Do not overwrite existing signed OTA catalogs or publish until tested.
+
+Host-only animation simulation and bounds checks passed; ESP32 compilation,
+actual frame rate, NVS migration on hardware and OTA installation are untested.
+
+## ASCII Snow Globe (local development)
+
+The seventh animation is a miniature Christmas snow globe: snowy chalet, warm
+windows, decorated evergreen, snowman, presents, crescent moon, moving chimney
+smoke and depth-layered swirling snowfall, in a red and gold pedestal. Uses
+60 x 40 ASCII cells and the existing mirrored strip renderer. The scene is
+precomposed at entry, with a compact per-cell depth field for moving flakes.
+New settings schema cfg6 appends scene ID 6 and migrates cfg5, preserving the
+previous order, boot default, credentials, brightness and power mode. Wi-Fi
+remains page 2. Version.h is unchanged; bump it before publishing a new release.
+Host animation test passed; ESP32 compilation and actual visual/FPS tests pending.
+
+
+## Daily OTA schedule test
+
+Run `g++ -std=c++11 scripts/test_ota_schedule.cpp -o ota-test` and execute the resulting program to test the pure scheduler on a host. Full ESP32 compile, slot-size check, radio/TLS memory use with high-resolution animations, power stability and real OTA/reboot still require verification. Preserve your provisioned `OtaPublicKey.h` when applying patches; the source ZIP used for this change contains an empty key template. Current version/build: 0.68/68; publish only after testing.
+
+## Current scene set
+
+Lenia, Terrain and Cross have been removed. Four animations remain: ASCII Rain, ASCII Aquarium V2, ASCII Christmas and ASCII Snow Globe. Wi-Fi Settings stays at position 2. NVS cfg7 migrates surviving scene order and default from older layouts, preserving router credentials and power/brightness. If the previous default was removed, the first remaining scene becomes the default. Earlier scene descriptions above are historical.
+
+## ASCII Santa Sleigh
+
+80 × 60 ASCII flight scene with a 3D Santa, sleigh, three animated reindeer, snow, golden trail, moonlit mountains and a parallax village. Appended as scene ID 4; cfg8 migrates cfg7 order and credentials and keeps Wi-Fi Settings at physical page 2.

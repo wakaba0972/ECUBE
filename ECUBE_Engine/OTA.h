@@ -6,6 +6,6 @@ bool otaKeyReady();
 bool otaRefresh(char* result, size_t cap);
 unsigned otaCount();
 FirmwareEntry otaEntry(unsigned i);
-bool otaInstall(uint32_t build, bool manual, char* result, size_t cap);
+bool otaUpdateLatest(bool bootDisplay, bool (*prepareInstall)(), bool& installed, char* result, size_t cap);
 int otaProgress(); // -1 idle, 0..100 download and validation
-void otaBootUpdate();
+bool otaBootUpdate();
