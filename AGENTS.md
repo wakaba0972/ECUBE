@@ -67,7 +67,7 @@ Normal animation playback has Wi-Fi off except during scheduled OTA checks. Alwa
 - Start AP/WebServer independently of STA success. STA connection is nonblocking for Web access, timeout 15 s. Scan/reconnect/probe jobs must not race OTA, settings writes or radio shutdown. AP+STA shares a channel; tolerate transient phone disconnection. No NAT or Internet forwarding is required.
 - After AP starts, exit automatically after 30 s without connected clients; reset idle timer on disconnect as appropriate. AP error screen exits after 2 s. Pause idle timeout and scene navigation during network jobs/OTA; stop AP/STA and server on exit. Avoid busy loops and stale task handles.
 - Maintain three dark, responsive, offline-capable Web tabs: Animation Pages (`/`), System Settings (current route `/wifi`), Firmware (`/firmware`). No external CDN, fonts or frontend framework. Preserve AP-only authorization, POST form token, HTML escaping, bounded inputs, and existing API contracts. Never expose saved router passwords in logs or HTML. Keep local settings usable even when Internet is unavailable.
-- NVS namespace `ecube`, current config `cfg8` (migrates cfg1–cfg7), legacy `ota_auto` ignored, DNS and clock keys. Preserve migrations, stable schema, and downgrade compatibility. Do not erase NVS or write it every frame/poll.
+- NVS namespace `ecube`, current config `cfg8` (migrates cfg1–cfg7), legacy `ota_auto` ignored, DNS and clock keys. Independent router credentials use fixed `ecube-net/wifi1` (102-byte CRC32 record); an empty SSID is authoritative. Preserve legacy fallback and verify both settings records before installing OTA. Preserve migrations, stable schema, and downgrade compatibility. Do not erase NVS or write it every frame/poll.
 
 ### Network regressions to avoid
 
@@ -79,7 +79,7 @@ Real device testing found several separate failures. Do not undo the correspondi
 4. Device received DNS1/DNS2 = 0.0.0.0. Use STA default route, require `hostByName` return **1 AND a valid IP**; negative error values are not success. Preserve DHCP-only, manual and default DHCP+Google fallback (8.8.8.8 / 8.8.4.4). Do not hardcode campus DNS or CDN IPs into production requests.
 5. Custom CA binary failed with `ESP_ERR_INVALID_ARG`. v0.64 verified all three GitHub hosts using `esp_http_client` + SDK built-in CA bundle on IDF 5.5.5. Preserve verified TLS, hostname checks and existing PEM diagnostic fallback. Do not use `setInsecure()`, disable certificate checks, or revive hand-built CA binary formats.
 
-## 6. Flash and OTA — security-critical 
+## 6. Flash and OTA — security-critical
 
 The partition table is already verified on hardware. Keep `partitions.csv` unchanged unless explicitly planning a USB migration:
 

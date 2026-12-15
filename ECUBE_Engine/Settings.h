@@ -26,3 +26,6 @@ bool settingsNetworkBusy();
 void settingsDailyCheck(bool settingsScene);
 bool settingsInstallRequested();
 void settingsInstallReady();
+
+// Verify durable settings before any OTA image installation.
+bool settingsEnsurePersisted();

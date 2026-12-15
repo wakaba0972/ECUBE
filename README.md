@@ -97,7 +97,7 @@ Host animation test passed; ESP32 compilation and actual visual/FPS tests pendin
 
 ## Daily OTA schedule test
 
-Run `g++ -std=c++11 scripts/test_ota_schedule.cpp -o ota-test` and execute the resulting program to test the pure scheduler on a host. Full ESP32 compile, slot-size check, radio/TLS memory use with high-resolution animations, power stability and real OTA/reboot still require verification. Preserve your provisioned `OtaPublicKey.h` when applying patches; the source ZIP used for this change contains an empty key template. Current version/build: 0.68/68; publish only after testing.
+Run `g++ -std=c++11 scripts/test_ota_schedule.cpp -o ota-test` and execute the resulting program to test the pure scheduler on a host. Full ESP32 compile, slot-size check, radio/TLS memory use with high-resolution animations, power stability and real OTA/reboot still require verification. Preserve your provisioned `OtaPublicKey.h` when applying patches; the source ZIP used for this change contains an empty key template. Current version/build: 0.71/71; publish only after testing.
 
 ## Current scene set
 
@@ -106,4 +106,10 @@ Lenia, Terrain and Cross have been removed. Four animations remain: ASCII Rain, 
 ## ASCII Santa Sleigh
 
 80 × 60 ASCII flight scene with a 3D Santa, sleigh, three animated reindeer, snow, golden trail, moonlit mountains and a parallax village. Appended as scene ID 4; cfg8 migrates cfg7 order and credentials and keeps Wi-Fi Settings at physical page 2.
+
+## v0.71 — NVS persistence hardening
+
+Router credentials are stored in the fixed `ecube-net/wifi1` record (102 bytes, CRC32), independent of the animation registry. `ecube/cfg8` remains the compatible settings record for display, power, scene order/default and mirrored credentials. Boot reads the independent credential record first; if missing or invalid, it tries cfg8 through cfg1. Scene order validation is independent of credential and display recovery. An intentionally empty SSID is authoritative and does not revive an older network. Recovery does not overwrite legacy blobs with defaults. Before installing a newer signed release, both current records are saved if changed, reopened and verified; OTA is deferred if either verification fails. NVS diagnostics report partition address/size, usage, record sizes, CRC status and recovery source without exposing passwords. No change to streaming download, signed catalog, partition table or update schedule.
+
+Both records are in the same physical NVS partition: this protects against settings layout/validation failures, not erasure of that partition. The exact reason for the v0.70 loss is not yet known. If credentials are already missing, restore them in Web settings. To test preservation by the fixed installer, run v0.71 with saved credentials, then OTA to a newer test build. Disable Erase All Flash for USB flashing. Verify settings after reboot. Host mock-NVS tests and ESP32 hardware tests are distinct; hardware migration is not yet verified.
  

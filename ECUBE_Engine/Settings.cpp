@@ -13,6 +13,8 @@ void displayBrightness(uint8_t percent);
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Preferences.h>
+#include <esp_partition.h>
+#include <nvs.h>
 #include <esp_system.h>
 #include <cstring>
 #include <atomic>
@@ -123,7 +125,49 @@ struct TextPage:Animation {char lines[16][40]={}; uint16_t colors[16]={}; int co
 TextPage boot;
 String esc(const char* s){String r;for(;*s;++s){switch(*s){case '&':r+="&amp;";break;case '<':r+="&lt;";break;case '>':r+="&gt;";break;case '"':r+="&quot;";break;case '\'':r+="&#39;";break;default:r+=*s;}}return r;}
 bool valid(const Config& c){unsigned seen=0;for(int i=0;i<SCENE_COUNT;++i){if(c.order[i]>=SCENE_COUNT||(seen&(1<<c.order[i])))return false;seen|=1<<c.order[i];}return c.lowHeat<=1&&c.brightness<=100&&c.mask&&!(c.mask&~ALL_MASK)&&c.first<SCENE_COUNT&&(c.mask&(1<<c.first))&&memchr(c.ssid,0,sizeof c.ssid)&&memchr(c.pass,0,sizeof c.pass);}
-bool save(const Config& c){Preferences p;if(!p.begin("ecube",false))return false;bool ok=p.putBytes("cfg8",&c,sizeof c)==sizeof c;p.end();return ok;}
+// Stable network record, independent of scene count and legacy config layout.
+// An empty SSID is a valid, intentional configuration, not a missing key.
+struct WifiRecord {char ssid[33], pass[65]; uint8_t crc[4];};
+static_assert(sizeof(WifiRecord)==102,"Unexpected Wi-Fi layout");
+constexpr char WIFI_NS[]="ecube-net", WIFI_KEY[]="wifi1";
+uint32_t wifiCrc(const WifiRecord& r){
+ uint32_t crc=0xffffffffu;const uint8_t* p=reinterpret_cast<const uint8_t*>(&r);
+ for(size_t i=0;i<98;++i){crc^=p[i];for(int j=0;j<8;++j)crc=(crc>>1)^((crc&1)?0xedb88320u:0u);}
+ return ~crc;
+}
+bool credentialFields(const char* ssid,const char* pass){return memchr(ssid,0,33)&&memchr(pass,0,65);}
+WifiRecord wifiRecord(const Config& c){
+ WifiRecord r{};strlcpy(r.ssid,c.ssid,sizeof r.ssid);strlcpy(r.pass,c.pass,sizeof r.pass);
+ uint32_t crc=wifiCrc(r);for(int i=0;i<4;++i)r.crc[i]=uint8_t(crc>>(8*i));return r;
+}
+bool wifiValid(const WifiRecord& r){
+ uint32_t crc=0;for(int i=0;i<4;++i)crc|=uint32_t(r.crc[i])<<(8*i);
+ return credentialFields(r.ssid,r.pass)&&crc==wifiCrc(r);
+}
+bool readWifi(WifiRecord& r,bool log){
+ Preferences p;if(!p.begin(WIFI_NS,true)){if(log)Serial.println("NVS wifi1: namespace unavailable");return false;}
+ size_t len=p.isKey(WIFI_KEY)?p.getBytesLength(WIFI_KEY):0;
+ bool read=len==sizeof r&&p.getBytes(WIFI_KEY,&r,sizeof r)==sizeof r;p.end();
+ bool ok=read&&wifiValid(r);
+ if(log)Serial.printf("NVS wifi1: length=%u expected=%u CRC/fields=%s\n",(unsigned)len,(unsigned)sizeof r,ok?"OK":read?"FAIL":"not checked");
+ return ok;
+}
+// Avoid unnecessary writes; verify by reopening the namespace after commit.
+template<class T> bool persistVerified(const char* ns,const char* key,const T& value){
+ Preferences p;if(!p.begin(ns,false)){Serial.printf("NVS %s: open failed\n",key);return false;}
+ T old{};bool same=p.isKey(key)&&p.getBytesLength(key)==sizeof value&&p.getBytes(key,&old,sizeof old)==sizeof old&&!memcmp(&old,&value,sizeof value);
+ bool ok=same||p.putBytes(key,&value,sizeof value)==sizeof value;p.end();
+ if(ok&&p.begin(ns,true)){T check{};ok=p.getBytesLength(key)==sizeof value&&p.getBytes(key,&check,sizeof check)==sizeof check&&!memcmp(&value,&check,sizeof value);p.end();}else ok=false;
+ Serial.printf("NVS %s: %s (%s, %u bytes)\n",key,ok?"verified":"FAILED",same?"unchanged":"write",(unsigned)sizeof value);return ok;
+}
+bool save(const Config& c){
+ if(!valid(c))return false;
+ // Keep cfg8 readable by older releases, but wifi1 is authoritative in new ones.
+ WifiRecord r=wifiRecord(c);Config mirror=c;
+ memcpy(mirror.ssid,r.ssid,sizeof mirror.ssid);memcpy(mirror.pass,r.pass,sizeof mirror.pass);
+ if(!persistVerified("ecube","cfg8",mirror))return false;
+ return persistVerified(WIFI_NS,WIFI_KEY,r);
+}
 bool authorized(){if(server->client().localIP()==WiFi.softAPIP())return true;server->send(403,"text/plain","Connect directly to ECUBE Wi-Fi.");return false;}
 String pageHeader(const char* title){
  String h; h.reserve(7600);
@@ -264,24 +308,66 @@ template<class Old> bool migrateOrder(Config& c,const Old& old,int count,int kee
  for(int i=0;i<SCENE_COUNT;++i)if(!(added&(1u<<i)))c.order[n++]=i;
  int first=old.first<keep?remapScene(old.first):-1;
  c.first=first>=0?first:c.order[0];c.mask=ALL_MASK;
- memcpy(c.ssid,old.ssid,sizeof c.ssid);memcpy(c.pass,old.pass,sizeof c.pass);
  return valid(c);
 }
+// Validate each legacy blob independently. Recover Wi-Fi and display settings
+// even if its scene registry/order is no longer valid.
+template<class T> bool readLegacy(Preferences& p,const char* key,T& value){
+ size_t len=p.isKey(key)?p.getBytesLength(key):0;
+ bool ok=len==sizeof value&&p.getBytes(key,&value,sizeof value)==sizeof value;
+ Serial.printf("NVS %s: length=%u expected=%u read=%s\n",key,(unsigned)len,(unsigned)sizeof value,ok?"OK":"no");return ok;
+}
+struct Recovery {
+ Config config{};bool wifi=false,display=false,order=false;const char* wifiKey=nullptr;const char* orderKey=nullptr;
+ template<class T> void credentials(const T& old,const char* key){
+  if(!wifi&&credentialFields(old.ssid,old.pass)){strlcpy(config.ssid,old.ssid,sizeof config.ssid);strlcpy(config.pass,old.pass,sizeof config.pass);wifi=true;wifiKey=key;}
+ }
+ template<class T> void power(const T& old){if(!display&&old.lowHeat<=1&&old.brightness<=100){config.lowHeat=old.lowHeat;config.brightness=old.brightness;display=true;}}
+ void scenes(const Config& candidate,const char* key){
+  if(order)return;
+  Config test=candidate;test.lowHeat=0;test.brightness=100;test.ssid[0]=0;test.pass[0]=0;
+  if(!valid(test)){Serial.printf("NVS %s: invalid scene settings\n",key);return;}
+  memcpy(config.order,candidate.order,sizeof config.order);config.first=candidate.first;config.mask=ALL_MASK;order=true;orderKey=key;
+ }
+ template<class T> void legacyScenes(const T& old,int count,int keep,const char* key){
+  if(order)return;
+  Config test{};if(migrateOrder(test,old,count,keep))scenes(test,key);else Serial.printf("NVS %s: legacy scene migration rejected\n",key);
+ }
+};
 bool settingsLoad(){
- Preferences p;if(!p.begin("ecube",true))return false;
- Config c;bool ok=p.getBytesLength("cfg8")==sizeof c&&p.getBytes("cfg8",&c,sizeof c)==sizeof c&&valid(c);
- bool migrated=false;
- if(!ok){c=Config{};ConfigV7 old{};if(p.getBytesLength("cfg7")==sizeof old&&p.getBytes("cfg7",&old,sizeof old)==sizeof old){
-  for(int i=0;i<4;++i)c.order[i]=old.order[i];c.order[4]=4;c.first=old.first;c.lowHeat=old.lowHeat;c.brightness=old.brightness;
-  memcpy(c.ssid,old.ssid,sizeof c.ssid);memcpy(c.pass,old.pass,sizeof c.pass);ok=old.first<4&&valid(c);migrated=ok;
- }}
- if(!ok){c=Config{};ConfigV6 old{};if(p.getBytesLength("cfg6")==sizeof old&&p.getBytes("cfg6",&old,sizeof old)==sizeof old){c.lowHeat=old.lowHeat;c.brightness=old.brightness;ok=migrateOrder(c,old,7,7);migrated=ok;}}
- if(!ok){c=Config{};ConfigV5 old{};if(p.getBytesLength("cfg5")==sizeof old&&p.getBytes("cfg5",&old,sizeof old)==sizeof old){c.lowHeat=old.lowHeat;c.brightness=old.brightness;ok=migrateOrder(c,old,6,6);migrated=ok;}}
- if(!ok){c=Config{};ConfigV4 old{};if(p.getBytesLength("cfg4")==sizeof old&&p.getBytes("cfg4",&old,sizeof old)==sizeof old){c.lowHeat=old.lowHeat;c.brightness=old.brightness;ok=migrateOrder(c,old,5);migrated=ok;}}
- if(!ok){c=Config{};ConfigV3 old{};if(p.getBytesLength("cfg3")==sizeof old&&p.getBytes("cfg3",&old,sizeof old)==sizeof old){c.lowHeat=old.lowHeat;c.brightness=old.brightness;ok=migrateOrder(c,old,6);migrated=ok;}}
- if(!ok){c=Config{};ConfigV2 old{};if(p.getBytesLength("cfg2")==sizeof old&&p.getBytes("cfg2",&old,sizeof old)==sizeof old){ok=migrateOrder(c,old,6);migrated=ok;}}
- if(!ok){c=Config{};LegacyConfig old{};if(p.getBytesLength("cfg1")==sizeof old&&p.getBytes("cfg1",&old,sizeof old)==sizeof old){ok=migrateOrder(c,old,5);migrated=ok;}}
- p.end();if(ok){c.mask=ALL_MASK;cfg=c;if(migrated&&!save(c))Serial.println("NVS migration save failed");}return ok;
+ const esp_partition_t* part=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_NVS,"nvs");
+ if(part)Serial.printf("NVS partition: offset=0x%lx size=%lu\n",(unsigned long)part->address,(unsigned long)part->size);
+ nvs_stats_t stats{};esp_err_t rc=nvs_get_stats(nullptr,&stats);
+ if(rc==ESP_OK)Serial.printf("NVS stats: used=%u free=%u namespaces=%u\n",(unsigned)stats.used_entries,(unsigned)stats.free_entries,(unsigned)stats.namespace_count);
+ else Serial.printf("NVS stats: %s\n",esp_err_to_name(rc));
+ Recovery r;WifiRecord stable{};bool stableOK=readWifi(stable,true);
+ if(stableOK){r.credentials(stable,"wifi1");}
+ Preferences p;
+ if(p.begin("ecube",true)){
+  Config c{};if(readLegacy(p,"cfg8",c)){r.credentials(c,"cfg8");r.power(c);r.scenes(c,"cfg8");}
+  if(!r.wifi||!r.display||!r.order){ConfigV7 old{};if(readLegacy(p,"cfg7",old)){
+   r.credentials(old,"cfg7");r.power(old);Config test{};for(int i=0;i<4;++i)test.order[i]=old.order[i];test.order[4]=4;test.first=old.first;if(old.first<4)r.scenes(test,"cfg7");
+  }}
+  if(!r.wifi||!r.display||!r.order){ConfigV6 old{};if(readLegacy(p,"cfg6",old)){r.credentials(old,"cfg6");r.power(old);r.legacyScenes(old,7,7,"cfg6");}}
+  if(!r.wifi||!r.display||!r.order){ConfigV5 old{};if(readLegacy(p,"cfg5",old)){r.credentials(old,"cfg5");r.power(old);r.legacyScenes(old,6,6,"cfg5");}}
+  if(!r.wifi||!r.display||!r.order){ConfigV4 old{};if(readLegacy(p,"cfg4",old)){r.credentials(old,"cfg4");r.power(old);r.legacyScenes(old,5,5,"cfg4");}}
+  if(!r.wifi||!r.display||!r.order){ConfigV3 old{};if(readLegacy(p,"cfg3",old)){r.credentials(old,"cfg3");r.power(old);r.legacyScenes(old,6,5,"cfg3");}}
+  if(!r.wifi||!r.order){ConfigV2 old{};if(readLegacy(p,"cfg2",old)){r.credentials(old,"cfg2");r.legacyScenes(old,6,5,"cfg2");}}
+  if(!r.wifi||!r.order){LegacyConfig old{};if(readLegacy(p,"cfg1",old)){r.credentials(old,"cfg1");r.legacyScenes(old,5,5,"cfg1");}}
+  p.end();
+ }else Serial.println("NVS ecube: namespace unavailable");
+ cfg=r.config;
+ Serial.printf("NVS loaded: wifi=%s (%s), display=%s, scenes=%s\n",r.wifi?r.wifiKey:"none",cfg.ssid[0]?"configured":"empty",r.display?"saved":"default",r.order?r.orderKey:"default");
+ // Seed only the independent Wi-Fi record when recovering legacy credentials.
+ // Never replace the legacy blob with defaults just because reading failed.
+ if(r.wifi&&!stableOK){WifiRecord recovered=wifiRecord(cfg);if(!persistVerified(WIFI_NS,WIFI_KEY,recovered))Serial.println("NVS Wi-Fi migration failed; legacy retained");}
+ return r.wifi||r.display||r.order;
+}
+bool settingsEnsurePersisted(){
+ // Called only by the exclusive OTA owner, before downloading a newer image.
+ // Persist and reopen both records; an unsuccessful verification defers OTA.
+ if(!cfg.ssid[0]){Serial.println("NVS OTA preflight: no configured Wi-Fi");return false;}
+ bool ok=save(cfg);Serial.printf("NVS OTA preflight: %s\n",ok?"verified":"FAILED; update deferred");return ok;
 }
 int settingsDefault(){return cfg.first;}
 int settingsNext(int current,int delta){int slots[SCENE_COUNT+1];slots[0]=cfg.order[0];slots[1]=SETTINGS_SCENE;for(int i=1;i<SCENE_COUNT;++i)slots[i+1]=cfg.order[i];int pos=0;for(int i=0;i<=SCENE_COUNT;++i)if(slots[i]==current)pos=i;return slots[(pos+(delta<0?-1:1)+SCENE_COUNT+1)%(SCENE_COUNT+1)];}

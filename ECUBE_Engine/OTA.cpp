@@ -148,6 +148,7 @@ bool otaUpdateLatest(bool bootDisplay,bool (*prepareInstall)(),bool& installed,c
  if(!otaRefresh(result,cap))return false;
  const FirmwareEntry latest=entries[0];
  if(latest.build<=ECUBE_BUILD){snprintf(result,cap,latest.build==ECUBE_BUILD?"Firmware up to date (v%s)":"No newer signed release (current v%s)",ECUBE_VERSION);return true;}
+ if(!settingsEnsurePersisted()){snprintf(result,cap,"NVS settings verification failed; update deferred");return false;}
  if(prepareInstall&&!prepareInstall()){snprintf(result,cap,"Cannot safely pause animation; update deferred");return false;}
  if(bootDisplay)bootLine("[INFO] Downloading firmware",rgb(100,255,150));
  installed=installLatest(latest,bootDisplay,result,cap);
