@@ -79,7 +79,7 @@ Real device testing found several separate failures. Do not undo the correspondi
 4. Device received DNS1/DNS2 = 0.0.0.0. Use STA default route, require `hostByName` return **1 AND a valid IP**; negative error values are not success. Preserve DHCP-only, manual and default DHCP+Google fallback (8.8.8.8 / 8.8.4.4). Do not hardcode campus DNS or CDN IPs into production requests.
 5. Custom CA binary failed with `ESP_ERR_INVALID_ARG`. v0.64 verified all three GitHub hosts using `esp_http_client` + SDK built-in CA bundle on IDF 5.5.5. Preserve verified TLS, hostname checks and existing PEM diagnostic fallback. Do not use `setInsecure()`, disable certificate checks, or revive hand-built CA binary formats.
 
-## 6. Flash and OTA — security-critical
+## 6. Flash and OTA — security-critical 
 
 The partition table is already verified on hardware. Keep `partitions.csv` unchanged unless explicitly planning a USB migration:
 
