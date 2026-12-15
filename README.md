@@ -106,3 +106,4 @@ Lenia, Terrain and Cross have been removed. Four animations remain: ASCII Rain, 
 ## ASCII Santa Sleigh
 
 80 × 60 ASCII flight scene with a 3D Santa, sleigh, three animated reindeer, snow, golden trail, moonlit mountains and a parallax village. Appended as scene ID 4; cfg8 migrates cfg7 order and credentials and keeps Wi-Fi Settings at physical page 2.
+ 
