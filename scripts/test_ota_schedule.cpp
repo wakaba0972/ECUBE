@@ -16,8 +16,14 @@ int main(){
  a.finish(false,true,m+315,3915);assert(a.deadline()==m+D);assert(!a.ready(true,m+360,3960));
  // Repeat on subsequent day, success skips retry.
  assert(a.ready(true,m+D,90000));a.start(m+D,90000);a.finish(true,true,m+D+20,90020);assert(a.deadline()==m+2*D);
- // Boot with known time and failure outside midnight: no extra daytime retry.
- OtaSchedule b;b.boot(false,true,m+36000,10);assert(b.deadline()==m+D);
+ // Boot with known time and failure outside midnight: one five-minute retry.
+ OtaSchedule b;b.boot(false,true,m+36000,10);assert(b.deadline()==m+36300);
+ assert(!b.ready(true,m+36299,309));assert(b.ready(true,m+36300,310));b.start(m+36300,310);
+ b.finish(false,true,m+36315,325);assert(b.deadline()==m+D);
+ // If midnight arrives first, use the normal daily cycle.
+ OtaSchedule near;near.boot(false,true,m-100,10);assert(near.deadline()==m);
+ // Successful boot retry resumes the normal schedule.
+ OtaSchedule success;success.boot(false,true,m+36000,10);assert(success.ready(true,m+36300,310));success.start(m+36300,310);success.finish(true,true,m+36315,325);assert(success.deadline()==m+D);
  // Boot in midnight window with known clock and failure -> 00:05.
  OtaSchedule c;c.boot(false,true,m+20,10);assert(c.deadline()==m+300);
  assert(c.ready(true,m+300,300));c.start(m+300,300);c.finish(true,true,m+315,315);assert(c.deadline()==m+D);
@@ -28,8 +34,9 @@ int main(){
  assert(d.ready(false,0,310+D));d.start(0,310+D);d.finish(false,false,0,325+D);assert(d.deadline()==10+2*D);
  // Recover actual time at the next relative check -> Taiwan midnight.
  assert(d.ready(false,0,10+2*D));d.start(0,10+2*D);d.finish(true,true,m+10000,25+2*D);assert(d.usesWallClock()&&d.deadline()==m+D);
- // Manual/browser clock sync before relative deadline switches to wall time.
- OtaSchedule e;e.boot(false,false,0,10);assert(!e.ready(true,m-50,50));assert(e.usesWallClock()&&e.deadline()==m);
+ // Manual/browser clock sync does not cancel the pending boot retry.
+ OtaSchedule e;e.boot(false,false,0,10);assert(!e.ready(true,m-50,50));assert(!e.usesWallClock()&&e.deadline()==310);
+ assert(e.ready(true,m+210,310));e.start(m+210,310);e.finish(false,true,m+225,325);assert(e.usesWallClock()&&e.deadline()==m+D);
  // Deferred check after midnight (busy AP): overdue retry runs only once.
  OtaSchedule f;f.boot(true,true,m-10,0);assert(f.ready(true,m+600,610));f.start(m+600,610);f.finish(false,true,m+615,625);assert(f.ready(true,m+615,625));f.start(m+615,625);f.finish(false,true,m+630,640);assert(f.deadline()==m+D);
  // Clock loss falls back to monotonic time rather than stalling indefinitely.

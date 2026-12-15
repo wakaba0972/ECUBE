@@ -17,6 +17,8 @@
 void otaBootProgress(int percent);
 namespace {
 constexpr unsigned MAX_VERSIONS=20, MAX_INDEX=16384, SLOT=0x1e0000;
+constexpr int HTTP_RX=8192, HTTP_TX=8192;
+constexpr size_t MAX_REDIRECT_URL=4096;
 FirmwareEntry entries[MAX_VERSIONS]; unsigned count=0;
 std::atomic<int> progress{-1};
 constexpr char INDEX[]="https://raw.githubusercontent.com/" ECUBE_GITHUB_REPO "/main/ota/versions.json";
@@ -26,30 +28,36 @@ struct Http { esp_http_client_handle_t h=nullptr; String location; bool badLocat
 esp_err_t header(esp_http_client_event_t* e){
  if(e->event_id==HTTP_EVENT_ON_HEADER && e->header_key && e->header_value && !strcasecmp(e->header_key,"Location")){
   auto* h=static_cast<Http*>(e->user_data);size_t n=strlen(e->header_value);
-  if(n>4096)h->badLocation=true;else h->location=e->header_value;
+  if(n>MAX_REDIRECT_URL)h->badLocation=true;else {h->location=e->header_value;if(h->location.length()!=n)h->badLocation=true;}
  }return ESP_OK;
 }
 bool allowed(const String& u){return u.startsWith("https://raw.githubusercontent.com/" ECUBE_GITHUB_REPO "/main/ota/")||u.startsWith("https://github.com/" ECUBE_GITHUB_REPO "/releases/download/")||u.startsWith("https://release-assets.githubusercontent.com/")||u.startsWith("https://objects.githubusercontent.com/");}
 // New verified TLS session at each redirect; never accept arbitrary HTTP or host.
 bool openGet(Http& c,String url,int64_t& length){
  for(int r=0;r<4;r++){
-  if(!allowed(url))return false;
+  if(url.length()>MAX_REDIRECT_URL||!allowed(url)){Serial.println("OTA GET: rejected URL");return false;}
   c.close();c.location="";c.badLocation=false;
-  esp_http_client_config_t cfg={};cfg.url=url.c_str();cfg.method=HTTP_METHOD_GET;cfg.timeout_ms=12000;cfg.disable_auto_redirect=true;cfg.event_handler=header;cfg.user_data=&c;cfg.user_agent="ECUBE-Engine/" ECUBE_VERSION;cfg.buffer_size=4096;cfg.skip_cert_common_name_check=false;
+  esp_http_client_config_t cfg={};cfg.url=url.c_str();cfg.method=HTTP_METHOD_GET;cfg.timeout_ms=12000;cfg.disable_auto_redirect=true;cfg.event_handler=header;cfg.user_data=&c;cfg.user_agent="ECUBE-Engine/" ECUBE_VERSION;cfg.buffer_size=HTTP_RX;cfg.buffer_size_tx=HTTP_TX;cfg.skip_cert_common_name_check=false;
 #if defined(CONFIG_MBEDTLS_CERTIFICATE_BUNDLE) && CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
   cfg.crt_bundle_attach=esp_crt_bundle_attach;
 #else
   return false;
 #endif
-  c.h=esp_http_client_init(&cfg);if(!c.h)return false;
-  esp_http_client_set_header(c.h,"Accept-Encoding","identity");esp_http_client_set_header(c.h,"Cache-Control","no-cache");
-  if(esp_http_client_open(c.h,0)!=ESP_OK)return false;
+  Serial.printf("OTA GET: hop=%d URL length=%u RX=%d TX=%d heap=%u largest=%u\n",r,(unsigned)url.length(),HTTP_RX,HTTP_TX,(unsigned)ESP.getFreeHeap(),(unsigned)ESP.getMaxAllocHeap());
+  c.h=esp_http_client_init(&cfg);if(!c.h){Serial.println("OTA GET: client init failed");return false;}
+  esp_err_t rc=esp_http_client_set_header(c.h,"Accept-Encoding","identity");
+  if(rc==ESP_OK)rc=esp_http_client_set_header(c.h,"Cache-Control","no-cache");
+  if(rc==ESP_OK)rc=esp_http_client_open(c.h,0);
+  if(rc!=ESP_OK){Serial.printf("OTA GET: request/open failed: %s\n",esp_err_to_name(rc));return false;}
   length=esp_http_client_fetch_headers(c.h);int code=esp_http_client_get_status_code(c.h);
   Serial.printf("OTA GET: HTTP=%d length=%lld\n",code,(long long)length);
   if(code==200)return length>=0;
-  if((code==301||code==302||code==303||code==307||code==308)&&!c.badLocation&&allowed(c.location)){url=c.location;continue;}
-  return false;
- }return false;
+  if(code==301||code==302||code==303||code==307||code==308){
+   Serial.printf("OTA GET: redirect Location length=%u rejected=%d\n",(unsigned)c.location.length(),c.badLocation||!allowed(c.location));
+   if(!c.badLocation&&allowed(c.location)){url=c.location;continue;}
+  }
+  Serial.println("OTA GET: unexpected response or rejected redirect");return false;
+ }Serial.println("OTA GET: redirect limit reached");return false;
 }
 int nibble(char x){if(x>='0'&&x<='9')return x-'0';if(x>='a'&&x<='f')return x-'a'+10;return -1;}
 bool hexDecode(const char* s,uint8_t* out,size_t n){if(!s||strlen(s)!=n*2)return false;for(size_t i=0;i<n;i++){int a=nibble(s[2*i]),b=nibble(s[2*i+1]);if(a<0||b<0)return false;out[i]=(a<<4)|b;}return true;}
@@ -122,8 +130,8 @@ static bool installLatest(const FirmwareEntry& e,bool bootDisplay,char* result,s
  std::unique_ptr<uint8_t[]> buffer(new(std::nothrow) uint8_t[4096]);if(!buffer)return false;
  int lastLcdProgress=-1;uint32_t used=0,start=millis();
  while(used<e.size){
-  if(millis()-start>300000)return false;
-  int n=esp_http_client_read(c.h,(char*)buffer.get(),min((uint32_t)4096,e.size-used));if(n<=0)return false;
+  if(millis()-start>300000){Serial.println("OTA stream: deadline exceeded");return false;}
+  int n=esp_http_client_read(c.h,(char*)buffer.get(),min((uint32_t)4096,e.size-used));if(n<=0){Serial.printf("OTA stream: read=%d at %lu/%lu\n",n,(unsigned long)used,(unsigned long)e.size);return false;}
   if(mbedtls_sha256_update(&sha.ctx,buffer.get(),n)!=0||esp_ota_write(w.handle,buffer.get(),n)!=ESP_OK)return false;
   used+=n;int p=used*99/e.size;if(p!=progress.load()){progress=p;if(bootDisplay && p/5!=lastLcdProgress){lastLcdProgress=p/5;otaBootProgress(p);}Serial.printf("OTA %d%% (%lu/%lu) heap=%u\n",p,(unsigned long)used,(unsigned long)e.size,(unsigned)ESP.getFreeHeap());}delay(1);
  }

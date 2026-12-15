@@ -14,9 +14,9 @@ class OtaSchedule {
  public:
  void boot(bool ok,bool valid,int64_t now,int64_t started){
   if(valid){
-   // A failed boot check during the midnight window can serve as the
-   // first daily attempt. Otherwise wait for the next midnight.
+   // Keep the midnight cycle; otherwise give a failed boot one retry.
    if(!ok&&now-midnight(now)<RETRY){wall=true;kind=DailyRetry;due=midnight(now)+RETRY;}
+   else if(!ok&&now+RETRY<midnight(now)+DAY){wall=true;kind=BootRetry;cycle=started;due=now+RETRY;}
    else nextDay(now);
    return;
   }
@@ -24,10 +24,10 @@ class OtaSchedule {
   wall=false;kind=BootRetry;cycle=started;due=started+RETRY;
  }
  bool ready(bool valid,int64_t now,int64_t mono){
-  // A newly synchronized clock replaces an unsynchronized boot/daily
-  // deadline; an already-started daily retry remains a single retry.
-  if(valid&&!wall&&(kind==UnknownDaily||kind==BootRetry)){nextDay(now);}
-  if(wall&&!valid){fallback(mono);return false;}
+  // A newly synchronized clock replaces an unsynchronized daily deadline.
+  // Preserve any already-scheduled boot retry.
+  if(valid&&!wall&&(kind==UnknownDaily)){nextDay(now);}
+  if(wall&&!valid){if(kind==BootRetry){wall=false;due=mono+RETRY;}else fallback(mono);return false;}
   return (wall?now:mono)>=due;
  }
  void start(int64_t now,int64_t mono){
