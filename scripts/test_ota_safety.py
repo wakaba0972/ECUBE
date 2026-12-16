@@ -67,12 +67,13 @@ void previous(){resetRAM();running=boot=0;buildNow=76;}
 Record journal(){Record r;assert(read(r));return r;}
 void play(){otaSafetyFrame();for(int i=0;i<60;i++){ticks+=500;otaSafetyFrame();}}
 int main(){
+ assert(ota_trial::HEALTH_MS==10000);assert(!ota_trial::ready(10000,59));assert(!ota_trial::ready(9999,60));assert(ota_trial::ready(10000,60));assert(ota_trial::progress(5000,60)==50);assert(ota_trial::progress(10000,30)==50);assert(ota_trial::progress(10000,60)==99);
  resetAll();otaSafetyBoot();assert(!otaSafetyTrial());assert(!otaSafetyResumeEligible());assert(otaSafetyAllows(77));stage();assert(!otaSafetyAllows(78));assert(!otaSafetyResumeEligible());
  // Power cut after staging but before selecting the target.
  previous();otaSafetyBoot();assert(journal().phase==ota_trial::Idle&&otaSafetyAllows(77));
  // Successful app trial; no confirmation until real frame time and frame count.
  stage();candidate();otaSafetyBoot();assert(otaSafetyTrial()&&journal().attempts==1);assert(otaSafetyResumeEligible());assert(!otaSafetyAllows(78));
- ticks=50000;otaSafetyFrame();assert(otaSafetyTrial());for(int i=0;i<59;++i)otaSafetyFrame();assert(otaSafetyTrial());ticks=80000;otaSafetyFrame();assert(!otaSafetyTrial()&&journal().phase==ota_trial::Confirmed);assert(otaSafetyResumeEligible());
+ ticks=50000;otaSafetyFrame();assert(otaSafetyTrial());for(int i=0;i<59;++i)otaSafetyFrame();assert(otaSafetyTrial());ticks=59999;otaSafetyFrame();assert(otaSafetyTrial());ticks=60000;otaSafetyFrame();assert(!otaSafetyTrial()&&journal().phase==ota_trial::Confirmed);assert(otaSafetyResumeEligible());
  assert(otaSafetyCanRollback());assert(otaSafetyManualRollback());assert(boot==0&&journal().rejected==77);previous();otaSafetyBoot();assert(!otaSafetyResumeEligible());assert(!otaSafetyAllows(77)&&otaSafetyAllows(78));
  // App-level fallback after three unsuccessful starts.
  resetAll();stage();for(int i=1;i<=3;i++){candidate();otaSafetyBoot();assert(otaSafetyTrial()&&journal().attempts==unsigned(i));}

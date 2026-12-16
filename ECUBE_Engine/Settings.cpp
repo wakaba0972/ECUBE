@@ -24,7 +24,7 @@ void displayBrightness(uint8_t percent);
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <cstdio>
-const char* const sceneNames[SCENE_COUNT]={"ASCII Rain","ASCII Aquarium V2","ASCII Christmas","ASCII Snow Globe","ASCII Santa Sleigh","ASCII Gift Cat"};
+const char* const sceneNames[SCENE_COUNT]={"ASCII Rain","ASCII Aquarium V2","ASCII Christmas","ASCII Snow Globe","ASCII Santa Sleigh","ASCII Gift Dog"};
 namespace {
 struct LegacyConfig {uint8_t order[5]; uint8_t mask, first; char ssid[33], pass[65];};
 constexpr unsigned ALL_MASK=(1u<<SCENE_COUNT)-1;
@@ -169,7 +169,7 @@ template<class T> bool persistVerified(const char* ns,const char* key,const T& v
 }
 bool save(const Config& c){
  if(!valid(c))return false;
- // Retain cfg8 for rollback; cfg9 adds Gift Cat. wifi1 remains authoritative.
+ // Retain cfg8 for rollback; cfg9 adds Gift Dog. wifi1 remains authoritative.
  WifiRecord r=wifiRecord(c);Config mirror=c;
  memcpy(mirror.ssid,r.ssid,sizeof mirror.ssid);memcpy(mirror.pass,r.pass,sizeof mirror.pass);
  if(!persistVerified("ecube","cfg9",mirror))return false;

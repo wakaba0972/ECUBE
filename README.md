@@ -1,4 +1,4 @@
-# ECUBE Engine v0.81 — Gift Cat
+# ECUBE Engine v0.82 — OTA verification
 
 Target: ESP32-PICO-D4 / 4 MiB Flash, Arduino ESP32 3.3.12, 2 x 1,966,080-byte app slots. Existing animations, clock fallback, DNS policy, NVS configuration, and official SDK CA bundle preserved. No external library installation expected. ESP32 compile and hardware testing are still required.
 
@@ -140,7 +140,7 @@ All OTA reboots show the existing Linux-style boot status screen and the full EC
 
 After entering Wi-Fi Settings, once STA obtains an IP address, one automatic signed firmware check starts (per visit). A newer eligible firmware is installed automatically. Existing boot/midnight checks and the 00:05 retry remain. The 60-second Web idle timer is paused during the network job. A successful Settings check also satisfies the scheduled check and refreshes the next daily deadline. A fresh Settings visit can check again; the page restored just after an OTA skips its redundant entry check. Manual checks remain available.
 
-Before a successful runtime OTA selects the next boot slot, `ecube-ota/resume1` records the permanent string App ID, launcher/app mode, target build and slot. The next compatible firmware restores that scene, not the normal Cover Flow startup. The scene starts from its initial state; internal animation state is not serialized. For Wi-Fi Settings, play the normal boot animation until the existing OTA health trial succeeds (at least 30 seconds and 60 frames), then reopen Settings and reconnect AP/STA. This preserves the rendering health check. The usual 60-second idle exit applies after restoration. Cold-boot OTA still uses the normal Cover Flow startup. A failed transfer or stale handoff does not redirect a normal boot. This is a forward-looking feature: v0.78 cannot record the scene when it installs v0.79. Test with v0.79 as the installing firmware and a newer compatible build.
+Before a successful runtime OTA selects the next boot slot, `ecube-ota/resume1` records the permanent string App ID, launcher/app mode, target build and slot. The next compatible firmware restores that scene, not the normal Cover Flow startup. The scene starts from its initial state; internal animation state is not serialized. For Wi-Fi Settings, render the animation behind the verification screen until the existing OTA health trial succeeds (at least 10 seconds and 60 frames), then reopen Settings and reconnect AP/STA. This preserves the rendering health check. The usual 60-second idle exit applies after restoration. Cold-boot OTA still uses the normal Cover Flow startup. A failed transfer or stale handoff does not redirect a normal boot. This is a forward-looking feature: v0.78 cannot record the scene when it installs v0.79. Test with v0.79 as the installing firmware and a newer compatible build.
 
 See `docs/OTA_SCENE_RESUME.md` for implementation and device test instructions.
 
@@ -162,3 +162,10 @@ Wi-Fi Settings displays RUNNING... while starting/connecting, CHECKING OTA... du
 
 ## v0.81 — Gift Cat
 Native C++ 3D ASCII gift-box/cat animation, 15-second loop, permanent ID `gift_cat`, Cover Flow icon and Web order support. Six animations plus Settings. `cfg9` appends the new animation to the migrated `cfg8` order; cfg8 is retained for rollback, and the first OTA trial accepts a verified equivalent cfg8 record. Ordinary boot still opens Cover Flow. Preserve the live signed catalog and OTA public key. Host tests cover the cat loop and strip safety, not ESP32 FPS or physical display.
+
+## v0.82 — OTA verification
+
+The health trial requires 10 seconds from the first completed frame and 60 frames. The selected test animation still updates and renders each strip, but a mirrored verification UI replaces the pixels before SPI DMA. The 90-second deadline, NVS checks and rollback policy are unchanged. Both startup animations still play.
+
+## v0.83 — Gift Dog
+Replaces Gift Cat in the same menu slot with a floppy-eared puppy, red collar, gold tag, wagging tail and hearts. New permanent ID `gift_dog`; removed `gift_cat` OTA targets fall back to the menu. cfg9 remains unchanged.

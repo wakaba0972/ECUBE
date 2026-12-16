@@ -16,6 +16,7 @@ inline uint8_t pgm_read_byte(const uint8_t* p){return *p;}
     (d/'esp_heap_caps.h').write_text('#pragma once\n')
     (d/'test.cpp').write_text(r'''
 #include "CoverFlow.h"
+#include "OtaVerifyScreen.h"
 #include <array>
 #include <cassert>
 #include <cstdio>
@@ -46,7 +47,27 @@ void checkGutters(const Frame& f){
  }
  assert(runs>=2);
 }
-int main(){
+struct TestScene:Animation {
+ int calls=0;
+ bool begin() override{return true;}
+ void update(float) override{}
+ void snapshot() override{}
+ void renderStrip(uint16_t* out,int y) override{assert(y==calls%15*16);++calls;std::fill(out,out+LCD_W*STRIP,0xf81f);}
+};
+void verifyScreen(){
+ TestScene a;
+ auto frame=[&](uint32_t ms,uint32_t n){OtaVerifyScreen ui(a,ms,n);Frame f{};
+ for(int y=0;y<LCD_H;y+=STRIP){std::array<uint16_t,LCD_W*STRIP+2> b{};b.front()=0x1234;b.back()=0x9876;ui.renderStrip(b.data()+1,y);assert(b.front()==0x1234&&b.back()==0x9876);std::copy(b.begin()+1,b.end()-1,f.begin()+y*LCD_W);}
+ assert(std::find(f.begin(),f.end(),0xf81f)==f.end());return f;};
+ Frame first=frame(0,0),half=frame(5000,60),end=frame(10000,60);
+ assert(a.calls==45&&first!=half&&half!=end);
+ assert(first[135*240+239-26]!=rgb(100,255,150));
+ assert(half[135*240+239-26]==rgb(100,255,150));
+ assert(half[135*240+239-150]!=rgb(100,255,150));
+ assert(end[135*240+239-150]==rgb(100,255,150));
+ puts("OTA verification: strip bounds, background render calls, masking and progress passed");
+}
+int main(){verifyScreen();
  CoverFlow c;assert(c.begin());
  for(int reorder=0;reorder<2;++reorder){
   for(int id=0;id<7;++id){
@@ -63,12 +84,12 @@ int main(){
   }
   std::reverse(slots,slots+7);
  }
- Animation* cat=makeGiftCat();assert(cat&&cat->begin());
+ Animation* cat=makeGiftDog();assert(cat&&cat->begin());
  cat->snapshot();
  auto catFrame=[&](){Frame f{};for(int y=0;y<LCD_H;y+=STRIP){std::array<uint16_t,LCD_W*STRIP+2> strip{};strip.front()=0x1234;strip.back()=0x9876;cat->renderStrip(strip.data()+1,y);assert(strip.front()==0x1234&&strip.back()==0x9876);std::copy(strip.begin()+1,strip.end()-1,f.begin()+y*LCD_W);}return f;};
  Frame previous=catFrame();int changed=0;
  for(int i=0;i<160;++i){cat->update(.1f);assert(catFrame()==previous);cat->snapshot();Frame next=catFrame();if(next!=previous)++changed;previous=next;}
- assert(changed>100);delete cat;puts("Gift Cat animation: full loop, snapshot isolation and strip bounds passed");
+ assert(changed>100);delete cat;puts("Gift Dog animation: full loop, snapshot isolation and strip bounds passed");
  puts("Cover Flow renderer: seven covers, both directions, reordered slots, zoom, determinism and strip bounds passed");
 }
 ''')

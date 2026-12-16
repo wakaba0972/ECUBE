@@ -101,6 +101,8 @@ void otaSafetyBoot(){
 }
 bool otaSafetyTrial(){return trial.load();}
 bool otaSafetyRecovery(){return recovery.load();}
+uint32_t otaSafetyElapsed(){return trial&&frames?uint32_t(millis()-started):0;}
+uint32_t otaSafetyFrames(){return trial?frames:0;}
 void otaSafetyFrame(){
  if(!trial)return;
  if(!frames)started=millis();

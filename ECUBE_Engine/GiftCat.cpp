@@ -12,7 +12,7 @@ uint32_t hash(uint32_t n){n^=n>>16;n*=0x7feb352du;n^=n>>15;n*=0x846ca68bu;return
 float unit(uint32_t n){return (hash(n)&65535u)/65535.f;}
 float wrap(float x,float w){return x-w*floorf(x/w);}
 
-class GiftCat final:public Animation{
+class GiftDog final:public Animation{
  Cell live[NX*NY]{},view[NX*NY]{};
  uint16_t depth[NX*NY]{};
  uint8_t glyphMask[94][CW*CH]{};
@@ -82,31 +82,41 @@ class GiftCat final:public Animation{
    for(int i=-2;i<=2;++i){float d=i*.10f;line3({d,-2.2f,z},{d,-.65f,z},gold,'|');line3({x,-2.2f,d},{x,-.65f,d},gold,'|');}}
    face({-1.7f,-2.2f,-1.35f},{1.7f,-2.2f,-1.35f},{1.7f,-2.2f,1.35f},{-1.7f,-2.2f,1.35f},red);lid(t);
  }
- void cat(float rise,float t){
+ void dog(float rise,float t){
    float y=-1.35f+2.65f*rise+.07f*sinf(t*3),z=-.15f-.32f*rise;
    float sway=.14f*sinf(t*2.1f),tilt=.14f*sinf(t*1.8f);
-   const uint16_t fur=rgb(255,195,130),cream=rgb(255,237,208),pink=rgb(255,124,166),dark=rgb(46,25,40);
-   ball({sway,y-1.07f,z+.2f},{.85f,1.05f,.69f},fur,'#');
-   ball({sway,y-1.12f,z-.36f},{.54f,.65f,.19f},cream,'+');
-   ball({sway,y,z},{1.12f,.94f,.83f},fur,'#',tilt);
-   for(int sign=-1;sign<=1;sign+=2){float x=sway+sign*.70f;
-     V a={x-sign*.39f,y+.48f,z-.25f},b={x+sign*.39f,y+.48f,z-.25f},c={x+sign*.15f,y+1.47f,z-.14f},d={x,y+.57f,z+.46f};
-     tri(projected(a),projected(b),projected(c),'#',fur);tri(projected(a),projected(c),projected(d),'#',shade(fur,.7f));tri(projected(b),projected(c),projected(d),'#',shade(fur,.8f));
-     tri(projected({x-sign*.20f,y+.67f,z-.28f}),projected({x+sign*.23f,y+.67f,z-.28f}),projected({x+sign*.12f,y+1.24f,z-.19f}),'+',pink);
-     float blink=fmodf(t+1.3f,3.7f);float eyeH=(blink<.20f||fmodf(t,6.f)>5.4f)?.035f:.20f;
-     ball({sway+sign*.43f,y+.12f,z-.75f},{.18f,eyeH,.10f},dark,'@');
-     if(eyeH>.1f)put({sway+sign*.43f-.04f,y+.18f,z-.85f},'*',cream);
-     ball({sway+sign*.24f,y-.31f,z-.73f},{.30f,.22f,.15f},cream,'+');
-     ball({sway+sign*.71f,y-.28f,z-.59f},{.17f,.09f,.07f},pink,'.');
-     for(int j=0;j<3;++j)line3({sway+sign*.42f,y-.23f-.12f*j,z-.85f},{sway+sign*(1.30f+.06f*j),y-.08f-.24f*j,z-.74f},cream,'-');
-     float lift=sign>0?.38f*fmaxf(0.f,sinf(t*4)):0;
-     ball({sway+sign*.65f,y-1.03f+lift,z-.72f},{.31f,.39f,.28f},fur,'#');
-     for(int j=-1;j<=1;++j)ball({sway+sign*.65f+j*.13f,y-1.15f+lift,z-.96f},{.07f,.08f,.04f},pink,'o');
+   const uint16_t fur=rgb(246,192,132),cream=rgb(255,239,212),ear=rgb(153,87,48),pink=rgb(255,116,153),dark=rgb(42,25,28),collar=rgb(232,42,76),gold=rgb(255,219,80);
+   ball({sway,y-1.16f,z+.2f},{.87f,1.03f,.70f},fur,'#');
+   ball({sway,y-1.15f,z-.37f},{.57f,.66f,.23f},cream,'+');
+   // Round puppy head and two long, floppy ears.
+   ball({sway,y+.12f,z},{1.15f,.90f,.83f},fur,'#',tilt);
+   for(int sign=-1;sign<=1;sign+=2){
+     float flop=.13f*sinf(t*4.f+sign);
+     ball({sway+sign*1.02f,y+.04f,z-.12f},{.35f,.79f,.38f},ear,'#',sign*(.31f+flop));
+     ball({sway+sign*1.12f,y-.40f,z-.26f},{.28f,.40f,.30f},ear,'#',sign*.18f);
+     float blink=fmodf(t+1.3f,3.7f);float eyeH=blink<.20f?.035f:.23f;
+     ball({sway+sign*.44f,y+.30f,z-.76f},{.20f,eyeH,.13f},dark,'@');
+     if(eyeH>.1f)put({sway+sign*.44f-.04f,y+.38f,z-.90f},'*',cream);
+     ball({sway+sign*.24f,y-.19f,z-.80f},{.37f,.29f,.30f},cream,'+');
+     float lift=sign>0?.42f*fmaxf(0.f,sinf(t*4)):0;
+     ball({sway+sign*.65f,y-1.16f+lift,z-.78f},{.34f,.37f,.30f},cream,'#');
+     for(int j=-1;j<=1;++j)ball({sway+sign*.65f+j*.13f,y-1.25f+lift,z-1.03f},{.07f,.08f,.05f},pink,'o');
    }
-   ball({sway,y-.17f,z-.85f},{.14f,.10f,.08f},pink,'@');
-   line3({sway,y-.22f,z-.90f},{sway,y-.38f,z-.91f},dark,'|');
-   for(int sign=-1;sign<=1;sign+=2)line3({sway,y-.38f,z-.91f},{sway+sign*.17f,y-.30f,z-.89f},dark,'_');
-   for(int i=1;i<=9;++i){float u=i/9.f;V next={sway+.63f+1.05f*sinf(u*2.1f),y-1.5f+1.15f*u,z+.43f+.30f*sinf(u*3+t*3)};ball(next,{.16f,.19f,.16f},fur,'#');}
+   // Short muzzle, large dark nose and a little tongue when panting.
+   ball({sway,y-.07f,z-1.12f},{.24f,.15f,.13f},dark,'@');
+   line3({sway,y-.17f,z-1.12f},{sway,y-.33f,z-1.11f},dark,'|');
+   for(int sign=-1;sign<=1;sign+=2)line3({sway,y-.33f,z-1.10f},{sway+sign*.25f,y-.26f,z-1.06f},dark,'_');
+   ball({sway,y-.39f-.05f*sinf(t*5),z-1.09f},{.16f,.19f,.10f},pink,'U');
+   // A red collar wraps the neck; the gold round tag hangs at the front.
+   for(int i=0;i<24;++i){float a=i*TAU/24,b=(i+1)*TAU/24;
+     face({sway+.76f*cosf(a),y-.68f,z+.68f*sinf(a)},
+          {sway+.76f*cosf(b),y-.68f,z+.68f*sinf(b)},
+          {sway+.78f*cosf(b),y-.94f,z+.70f*sinf(b)},
+          {sway+.78f*cosf(a),y-.94f,z+.70f*sinf(a)},collar,'=');}
+   ball({sway,y-.96f,z-.81f},{.20f,.23f,.09f},gold,'o');
+   // Short raised tail wags side to side behind the puppy.
+   for(int i=1;i<=8;++i){float u=i/8.f;V next={sway+.55f+(.55f+.40f*sinf(t*8))*u,y-1.44f+1.04f*u,z+.48f+.70f*u};ball(next,{.19f-.07f*u,.20f-.06f*u,.19f-.07f*u},fur,'#');}
+
  }
  void raster(){
    memset(live,0,sizeof live);memset(depth,0,sizeof depth);
@@ -115,7 +125,7 @@ class GiftCat final:public Animation{
    float angle=(.42f*(1-rise)+.10f*rise)*sinf(t*1.3f)+.24f*(1-rise);ca=cosf(angle);sa=sinf(angle);bob=t>1.4f&&t<3.f?.12f*sinf(t*27):0;
    for(int i=0;i<75;++i)write(hash(i+13)%NX,hash(i+231)%NY,10,i%9==0?'*':'.',rgb(75,95,125));
    for(int x=0;x<NX;++x)for(int y=49;y<NY;++y)if((x+y*3)%7==0)write(x,y,20,'.',rgb(64,55,85));
-   gift(open);if(t>=3)cat(rise,t-3);
+   gift(open);if(t>=3)dog(rise,t-3);
    if(t>3&&t<5){float u=(t-3)/2;for(int i=0;i<40;++i){float a=unit(i+42)*TAU;put({cosf(a)*u*4, .1f+u*(3+unit(i)*2)-4*u*u,sinf(a)*u*3},i%3?'*':'+',rgb(255,202,100));}}
    if(t>4.4f){for(int i=0;i<4;++i){float u=wrap((t-4.4f)*.45f+i*.25f,1.f);int x=12+(i%2)*55+int(3*sinf(u*5+i)),y=37-int(u*27);uint16_t c=rgb(255,100+int(85*(1-u)),160);write(x-1,y,6000,'o',c);write(x+1,y,6000,'o',c);write(x,y+1,6000,'v',c);} }
    // fade to black before restarting, avoiding a hard cut.
@@ -158,4 +168,4 @@ class GiftCat final:public Animation{
  }
 };
 }
-Animation* makeGiftCat(){return new(std::nothrow) GiftCat;}
+Animation* makeGiftDog(){return new(std::nothrow) GiftDog;}

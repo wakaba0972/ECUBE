@@ -64,6 +64,8 @@ int main(){
  assert(resolveAppScene("christmas",false,changed,3)==1);
  assert(resolveAppScene("christmas",true,changed,3)==4);
  assert(resolveAppScene("aquarium",false,changed,3)==-1);
+ assert(findAppId("gift_cat",appIds,APP_ID_COUNT)==-1);
+ assert(findAppId("gift_dog",appIds,APP_ID_COUNT)==5);
  for(int i=0;i<APP_ID_COUNT;++i)assert(findAppId(appIds[i],appIds,APP_ID_COUNT)==i);
  otaResumeSetScene(2);assert(otaResumeStage(80,0x1f0000));
  ResumeRecord record{};memcpy(&record,durable.data(),sizeof record);

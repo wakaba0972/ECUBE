@@ -3,7 +3,7 @@
 #include "SmoothGlyph.h"
 #include <string.h>
 namespace {
-const char* const names[]={"ASCII Rain","ASCII Aquarium V2","ASCII Christmas","ASCII Snow Globe","ASCII Santa Sleigh","ASCII Gift Cat","WiFi Settings"};
+const char* const names[]={"ASCII Rain","ASCII Aquarium V2","ASCII Christmas","ASCII Snow Globe","ASCII Santa Sleigh","ASCII Gift Dog","WiFi Settings"};
 // 16 x 14 miniature pixel illustrations. Stored as constant data, no image buffer.
 const char* const art[7][14]={
  {"  g    G    g   ","  G g  g  g G   ","g g G  G  G g g ","G G g  g  g G G ","g w G  W  G w g ","G   w  G  w   G ","w g    w    g w ","  G g     g G   ","  w G  g  G w   ","g   g  G  g   g ","G   w  g  w   G ","w      G      w ","   g   w   g    ","   w       w    "},
@@ -11,10 +11,10 @@ const char* const art[7][14]={
  {"       y        ","      yyy       ","       y        ","      gGg       ","     gGgGg      ","    gGrGgGg     ","     gGgGg      ","   gGgGyGgGg    ","  gGgGgGgGrGg   ","    gGgGgGg     "," gGgGrGgGgGgGg  ","gGgGgGgGyGgGgGg ","    ryyttbb     ","    rrrttbbb    "},
  {"     bbbbb      ","   bb     bb    ","  b   w     b   "," b       w   b  "," b  w   rr   b  ","b      rrrr   b ","b  g  rrrrrr  b ","b ggg  tyt  w b ","b  g   ttt    b "," bwwwwwwwwwwwb  ","  bwwwwwwwwwb   ","   bbbbbbbbb    ","   ttttttttt    ","  ttttttttttt   "},
  {" w         y    ","          yyy   ","    w      y    ","  rr        t t "," rrrr       ttt ","  ww       tttt ","  kr  rr  ttttt "," rrrrrrry  t t  ","rrrrrrrrrytt t  "," rrrrrrrr       ","  y    y        "," yyyyyyyyy      ","    w        w  "," w              "},
- {"  t          t  ","  tt        tt  ","  twt      twt  ","  tttttttttttt  ","  ttkt  tktttt  ","  ttttwrrwtttt  ","   twwwwwwtt    ","    tttttttt    ","  rrrryyrrrrrr  ","  rrrryyrrrrrr  ","  yyyyyyyyyyyy  ","  rrrryyrrrrrr  ","  rrrryyrrrrrr  ","  rrrrrrrrrrrr  "},
+ {"                ","    tttttttt    ","  tttwwwwttttt  "," ttttwwwwtttttt "," tttwkkwwkkwttt "," tttwwwwwwwwttt ","  ttwwwkkwwwtt  ","   wwwwwrwww    ","    rrrrrrrr    ","     ttyytt     ","  rrrryyrrrrrr  ","  yyyyyyyyyyyy  ","  rrrryyrrrrrr  ","  rrrryyrrrrrr  "},
  {"                ","    cccccccc    ","  cc        cc  "," c            c ","c   bbbbbbbb   c", "   bb      bb   ","  b          b  ","      cccc      ","     c    c     ","                ","       ww       ","       ww       ","                ","                "}
 };
-const char* const shortNames[]={"RAIN","AQUARIUM","TREE","GLOBE","SLEIGH","GIFT CAT","WIFI"};
+const char* const shortNames[]={"RAIN","AQUARIUM","TREE","GLOBE","SLEIGH","GIFT DOG","WIFI"};
 uint16_t ink(char c){switch(c){case 'g':return rgb(45,150,95);case 'G':return rgb(105,240,145);case 'W':case 'w':return rgb(235,246,255);case 'b':return rgb(95,165,235);case 'c':return rgb(75,215,230);case 'k':return rgb(8,18,28);case 's':return rgb(100,130,120);case 'y':return rgb(255,210,85);case 'r':return rgb(235,75,88);case 't':return rgb(158,105,69);default:return 0;}}
 const uint16_t colors[]={rgb(68,180,125),rgb(80,180,240),rgb(110,210,130),rgb(160,210,255),rgb(245,120,105),rgb(255,170,145),rgb(190,180,250)};
 void rect(uint16_t* out,int y,int l,int t,int r,int b,uint16_t c){for(int py=max(t,y);py<min(b,y+STRIP);++py)for(int x=max(0,l);x<min(LCD_W,r);++x)out[(py-y)*LCD_W+LCD_W-1-x]=c;}

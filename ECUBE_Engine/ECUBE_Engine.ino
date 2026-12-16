@@ -4,6 +4,7 @@
 #include "Version.h"
 #include "OTA.h"
 #include "OtaSafety.h"
+#include "OtaVerifyScreen.h"
 #include "OtaResume.h"
 #include "AppIds.h"
 #include "AutoCycle.h"
@@ -61,7 +62,7 @@ Gesture::Event input(){
 }
 void setup(){
   Serial.begin(115200);delay(300);
-  Serial.println("Engine build: 0.81-gift-cat");
+  Serial.println("Engine build: 0.83-gift-dog");
   Serial.printf("BOOT reset reason=%d (brownout=%d panic=%d task_wdt=%d)\n", int(esp_reset_reason()), int(ESP_RST_BROWNOUT), int(ESP_RST_PANIC), int(ESP_RST_TASK_WDT));
   Serial.flush();
   otaSafetyBoot();
@@ -149,5 +150,5 @@ void loop(){
  if(!active){delay(50);return;}if(indexNow==SETTINGS_SCENE){
   // No worker wakeups or continuous DMA on this static page.
   active->snapshot();if(settingsFrameDirty())displayFrame(*active);delay(10);return;
-}uint32_t now=micros();stepDt=min(.1f,(now-prevUs)*1e-6f);prevUs=now;xSemaphoreGive(go);uint32_t t=micros();displayFrame(*active);sumDraw+=micros()-t;if(xSemaphoreTake(done,pdMS_TO_TICKS(5000))!=pdTRUE){Serial.println("Animation worker timeout; restarting safely");ESP.restart();return;}sumUpdate+=updateUs;active->snapshot();otaSafetyFrame();
+}uint32_t now=micros();stepDt=min(.1f,(now-prevUs)*1e-6f);prevUs=now;xSemaphoreGive(go);uint32_t t=micros();if(otaSafetyTrial()){OtaVerifyScreen screen(*active,otaSafetyElapsed(),otaSafetyFrames());displayFrame(screen);}else displayFrame(*active);sumDraw+=micros()-t;if(xSemaphoreTake(done,pdMS_TO_TICKS(5000))!=pdTRUE){Serial.println("Animation worker timeout; restarting safely");ESP.restart();return;}sumUpdate+=updateUs;active->snapshot();otaSafetyFrame();
  ++frames;if(frames>=60){uint32_t elapsed=micros()-windowUs;Serial.printf("%s FPS=%.2f update=%.2fms draw=%.2fms heap=%u\n",registry[indexNow].name,frames*1e6f/elapsed,sumUpdate/(frames*1000.f),sumDraw/(frames*1000.f),(unsigned)ESP.getFreeHeap());frames=sumUpdate=sumDraw=0;windowUs=micros();}if(settingsLowHeat()){uint32_t elapsed=micros()-now;if(elapsed<LOW_HEAT_FRAME_US)delay((LOW_HEAT_FRAME_US-elapsed+999)/1000);}delay(1);}

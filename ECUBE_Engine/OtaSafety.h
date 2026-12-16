@@ -16,3 +16,6 @@ bool otaSafetyManualRollback(); // selects previous slot; caller responds then r
 String otaSafetyStatus();
 
 bool otaSafetyResumeEligible(); // target is the pending/confirmed verified OTA journal image
+
+uint32_t otaSafetyElapsed();
+uint32_t otaSafetyFrames();
