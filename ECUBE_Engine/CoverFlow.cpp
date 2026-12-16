@@ -1,4 +1,5 @@
 #include "CoverFlow.h"
+#include "Version.h"
 #include "Settings.h"
 #include "SmoothGlyph.h"
 #include <string.h>
@@ -49,7 +50,7 @@ void CoverFlow::renderStrip(uint16_t* out,int y){
  int dotId=settingsFirstApp(); // follow configured order, starting at first configured position
  for(int i=0;i<SCENE_COUNT+1;++i,dotId=settingsNext(dotId,1))
   rect(out,y,94+i*8,200,98+i*8,204,dotId==ids[2]?rgb(220,230,245):rgb(55,70,90));
- text(out,y,120,218,"< TILT >   BACK: OPEN",7,10,rgb(130,145,165));
+ text(out,y,120,218,"v" ECUBE_VERSION,7,10,rgb(130,145,165));
  if(zoom>0){
   const int alpha=int(15*zoom+.5f);
   for(int i=0;i<LCD_W*STRIP;++i)out[i]=smoothglyph::blend(out[i],0,alpha);
