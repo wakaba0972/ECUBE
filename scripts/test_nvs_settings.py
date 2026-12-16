@@ -11,7 +11,7 @@ header=r'''#include <cassert>
 #include <vector>
 #include <string>
 using std::size_t;
-constexpr int SCENE_COUNT=7, SETTINGS_SCENE=7;
+constexpr int SCENE_COUNT=8, SETTINGS_SCENE=8;
 struct Log {template<class... A> void printf(const char*,A...){} void println(const char*){}} Serial;
 size_t strlcpy(char* dst,const char* src,size_t n){size_t len=strlen(src);if(n){size_t copy=len<n?len:n-1;memcpy(dst,src,copy);dst[copy]=0;}return len;}
 using Blob=std::vector<uint8_t>;
@@ -45,7 +45,7 @@ int main(){
  Config c{};strcpy(c.ssid,"TestNet");strcpy(c.pass,"testpassword");c.brightness=42;c.lowHeat=1;c.first=3;c.order[0]=3;c.order[3]=0;
  put("ecube","cfg10",c);assert(settingsLoad());checkWifi("TestNet","testpassword");assert(cfg.first==3&&cfg.brightness==42&&cfg.lowHeat==1&&cfg.order[0]==3);
  assert(store[WIFI_NS][WIFI_KEY].size()==102);int before=writes;assert(settingsEnsurePersisted());assert(writes==before);cfg=Config{};assert(settingsLoad());assert(cfg.brightness==42&&cfg.first==3);checkWifi("TestNet","testpassword");assert(writes==before);assert(settingsTrialHealthy());
- uint16_t minutes=3600;assert(persistVerified("ecube","cycle1",minutes));assert(settingsLoad());assert(settingsAutoplayMinutes()==3600);assert(settingsAutoplayNext(3)==4);assert(settingsFirstApp()==0);assert(settingsNext(0,1)==7);assert(settingsNext(7,1)==1);assert(settingsNext(0,-1)==6);assert(settingsTrialHealthy());
+ uint16_t minutes=3600;assert(persistVerified("ecube","cycle1",minutes));assert(settingsLoad());assert(settingsAutoplayMinutes()==3600);assert(settingsAutoplayNext(3)==4);assert(settingsFirstApp()==0);assert(settingsNext(0,1)==8);assert(settingsNext(8,1)==1);assert(settingsNext(0,-1)==7);assert(settingsTrialHealthy());assert(settingsNext(1,1)==5&&settingsNext(5,1)==2&&settingsNext(6,1)==7);
  minutes=3601;put("ecube","cycle1",minutes);assert(settingsLoad());assert(settingsAutoplayMinutes()==0);
  // Simulated damaged scene order still preserves Wi-Fi and brightness.
  reset();c.order[0]=1;c.order[1]=1;put("ecube","cfg10",c);assert(settingsLoad());checkWifi("TestNet","testpassword");assert(cfg.brightness==42&&cfg.first==0);assert(valid(cfg));

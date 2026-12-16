@@ -22,9 +22,9 @@ inline uint8_t pgm_read_byte(const uint8_t* p){return *p;}
 #include <cstdio>
 #include <algorithm>
 #include <cstdint>
-int slots[8]={0,7,1,2,3,4,5,6};
+int slots[9]={0,8,1,5,2,3,4,6,7};
 int settingsFirstApp(){return 0;}
-int settingsNext(int current,int delta){int i=0;while(i<8&&slots[i]!=current)++i;assert(i<8);return slots[(i+(delta<0?7:1))%8];}
+int settingsNext(int current,int delta){int i=0;while(i<9&&slots[i]!=current)++i;assert(i<9);return slots[(i+(delta<0?8:1))%9];}
 using Frame=std::array<uint16_t,240*240>;
 Frame draw(CoverFlow& c){
  Frame f{};
@@ -70,7 +70,7 @@ void verifyScreen(){
 int main(){verifyScreen();
  CoverFlow c;assert(c.begin());
  for(int reorder=0;reorder<2;++reorder){
-  for(int id=0;id<8;++id){
+  for(int id=0;id<9;++id){
    c.choose(id,0);Frame base=draw(c);assert(base==draw(c));assert(!c.moving());checkGutters(base);
    for(int delta:{-1,1}){
     c.choose(id,delta);assert(c.moving());assert(base!=draw(c));
@@ -82,7 +82,7 @@ int main(){verifyScreen();
    c.setZoom(1.5f);Frame full=draw(c);c.setZoom(1);assert(full==draw(c));
    c.setZoom(-1);assert(base==draw(c));
   }
-  std::reverse(slots,slots+8);
+  std::reverse(slots,slots+9);
  }
  Animation* cat=makeGiftDog();assert(cat&&cat->begin());
  cat->snapshot();
@@ -114,12 +114,14 @@ int main(){verifyScreen();
  delete fresh;cat=saved;
  delete cat;
  for(int dir=-1;dir<=1;++dir){Animation* snow=makeSnowman();assert(snow&&snow->begin());cat=snow;snow->snapshot();Frame start=catFrame();snow->tilt(dir);snow->update(.1f);assert(catFrame()==start);snow->snapshot();assert(catFrame()!=start);for(int i=0;i<120;++i){snow->update(.1f);snow->snapshot();catFrame();}delete snow;}
+ Animation* ice=makeIceCrystal();assert(ice&&ice->begin());cat=ice;ice->snapshot();Frame iceStart=catFrame();ice->update(.4f);assert(catFrame()==iceStart);ice->snapshot();assert(catFrame()!=iceStart);for(int i=0;i<60;++i){ice->update(.1f);ice->snapshot();catFrame();}delete ice;
+ puts("Ice Crystal: rotation, snapshot and strip bounds passed");
  puts("Snowman: three directions, full cycle, snapshot and strip bounds passed");puts("Gift Dog animation: full loop, snapshot isolation and strip bounds passed");
- puts("Cover Flow renderer: eight covers, both directions, reordered slots, zoom, determinism and strip bounds passed");
+ puts("Cover Flow renderer: nine covers, both directions, reordered slots, zoom, determinism and strip bounds passed");
 }
 ''')
     flags=['-std=c++11','-O1','-g','-Wall','-Wextra']
     if os.environ.get('ECUBE_SANITIZE')=='1': flags+=['-fsanitize=address,undefined','-fno-omit-frame-pointer','-no-pie']
     exe=d/'cover-test'
-    subprocess.run(['g++',*flags,'-I',str(d),'-I',str(engine),str(engine/'CoverFlow.cpp'),str(engine/'GiftCat.cpp'),str(engine/'Snowman.cpp'),str(d/'test.cpp'),'-o',str(exe)],check=True)
+    subprocess.run(['g++',*flags,'-I',str(d),'-I',str(engine),str(engine/'CoverFlow.cpp'),str(engine/'GiftCat.cpp'),str(engine/'Snowman.cpp'),str(engine/'IceCrystal.cpp'),str(d/'test.cpp'),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)

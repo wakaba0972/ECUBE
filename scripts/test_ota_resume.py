@@ -154,7 +154,7 @@ int main(){
 }
 '''
 # The web page no longer exposes or requires a boot-default field.
-root_page=settings[settings.index('void root(){'):settings.index('void root(){')+settings[settings.index('void root(){'):].index('server->send(200,"text/html",h);}')]
+root_page=settings[settings.index('void root(){'):settings.index('void root(){')+settings[settings.index('void root(){'):].index('server->send(200,"text/html; charset=utf-8",h);}')]
 assert "name='first'" not in root_page and 'Page order' not in root_page
 assert '/save-animations' not in settings and 'submitAnimations' not in settings
 assert '/save-autoplay' in root_page

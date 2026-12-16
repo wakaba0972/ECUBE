@@ -13,7 +13,7 @@ class Animation { public:
  virtual void snapshot()=0; // only called after update and DMA finish
  virtual void renderStrip(uint16_t* out,int y)=0; // immutable snapshot, host RGB565
 };
-Animation* makeRain(); Animation* makeAquarium(); Animation* makeChristmas(); Animation* makeSnowGlobe(); Animation* makeSantaSleigh(); Animation* makeGiftDog(); Animation* makeSnowman();
+Animation* makeRain(); Animation* makeAquarium(); Animation* makeChristmas(); Animation* makeSnowGlobe(); Animation* makeSantaSleigh(); Animation* makeGiftDog(); Animation* makeSnowman(); Animation* makeIceCrystal();
 
 void aquariumIMUBegin(); // once at boot
 

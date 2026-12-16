@@ -2,13 +2,14 @@
 #include <cstring>
 // IDs are permanent; never reuse an ID for a different app. Registry order may change.
 #define ECUBE_APPS(X) \
- X("rain", "ASCII Rain", makeRain) \
- X("aquarium", "ASCII Aquarium V2", makeAquarium) \
- X("christmas", "ASCII Christmas", makeChristmas) \
- X("snow_globe", "ASCII Snow Globe", makeSnowGlobe) \
- X("santa_sleigh", "ASCII Santa Sleigh", makeSantaSleigh) \
- X("gift_dog", "ASCII Gift Dog", makeGiftDog) \
- X("snowman", "ASCII Snowman", makeSnowman) \
+ X("rain", "Rain", makeRain) \
+ X("aquarium", "Cyber Aquarium", makeAquarium) \
+ X("christmas", "Christmas", makeChristmas) \
+ X("snow_globe", "Snow Globe", makeSnowGlobe) \
+ X("santa_sleigh", "Santa Sleigh", makeSantaSleigh) \
+ X("gift_dog", "Puppy", makeGiftDog) \
+ X("snowman", "Snowman", makeSnowman) \
+ X("ice_crystal", "Ice Crystal", makeIceCrystal) \
  X("wifi_settings", "WiFi Settings", makeSettings)
 #define ECUBE_ID(id,name,factory) id,
 constexpr const char* appIds[]={ECUBE_APPS(ECUBE_ID)};

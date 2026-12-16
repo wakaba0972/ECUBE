@@ -22,7 +22,7 @@ class Snowman final:public Animation{
  P projected(V p)const{
   float x=ca*p.x-sa*p.z,z=sa*p.x+ca*p.z;
   float d=12.f+z, y=p.y+bob;
-  return {40.f+119.f*x/d,30.f-99.f*(y+.15f*z)/d,32768.f/d};
+  return {40.f+145.f*x/d,31.f-120.f*(y+.15f*z)/d,32768.f/d};
  }
  void write(int x,int y,float q,char ch,uint16_t color){if(x<0||x>=NX||y<0||y>=NY||q<=0||q>65535)return;int i=y*NX+x;uint16_t d=uint16_t(q);if(d<=depth[i])return;depth[i]=d;live[i]={color,uint8_t(ch)};}
  void put(V v,char c,uint16_t col){P p=projected(v);if(p.x>=0&&p.x<NX&&p.y>=0&&p.y<NY)write(int(p.x),int(p.y),p.q,c,col);}
@@ -62,7 +62,7 @@ class Snowman final:public Animation{
  void ball(V c,V r,uint16_t col,char ch='#',float tilt=0){
    P mesh[7][13];float co=cosf(tilt),si=sinf(tilt);
    for(int i=0;i<7;++i)for(int j=0;j<13;++j){V u=sphere[i][j];float x=u.x*r.x,y=u.y*r.y;mesh[i][j]=projected({c.x+x*co-y*si,c.y+x*si+y*co,c.z+u.z*r.z});}
-   for(int i=0;i<6;++i)for(int j=0;j<12;++j){V n=sphere[i][j],m=sphere[i+1][j+1];float l=.58f+.42f*fmaxf(0.f,(-.35f*(n.x+m.x)+.72f*(n.y+m.y)-.60f*(n.z+m.z))*.5f);quad(mesh[i][j],mesh[i][j+1],mesh[i+1][j+1],mesh[i+1][j],ch,shade(col,l));}
+   for(int i=0;i<6;++i)for(int j=0;j<12;++j){V n=sphere[i][j],m=sphere[i+1][j+1];float l=.27f+.73f*fmaxf(0.f,(-.35f*(n.x+m.x)+.72f*(n.y+m.y)-.60f*(n.z+m.z))*.5f);quad(mesh[i][j],mesh[i][j+1],mesh[i+1][j+1],mesh[i+1][j],l<.42f?':':l<.65f?'+':l<.82f?'*':ch,shade(col,l));}
  }
 
  V headPoint(V c,V v,float angle,float scale){
@@ -85,13 +85,14 @@ class Snowman final:public Animation{
    face(h(0,1.18f,0),ring(.54f,1.18f,a),ring(.54f,1.18f,b),h(0,1.18f,0),rgb(65,82,104),'#');
   }
  }
- float stormStrength()const{return falling&&phase>=7.2f?fmaxf(0.f,fminf(1.f,fminf((phase-7.2f)/.65f,(11.4f-phase)/.85f))):0.f;}
+ float stormStrength()const{return falling&&phase>=4.2f?fmaxf(0.f,fminf(1.f,fminf((phase-4.2f)/.65f,(8.4f-phase)/.85f))):0.f;}
  void raster(){
-  memset(live,0,sizeof live);memset(depth,0,sizeof depth);ca=cosf(.13f);sa=sinf(.13f);
+  memset(live,0,sizeof live);memset(depth,0,sizeof depth);float yaw=.30f+.20f*sinf(age*.55f);ca=cosf(yaw);sa=sinf(yaw);
   const uint16_t snow=rgb(220,240,255),twig=rgb(160,99,52),red=rgb(228,53,76),coal=rgb(37,46,61);
   // Perspective snowfield with a dotted horizon and distant drifts.
   for(int x=0;x<NX;++x){int horizon=35+int(2*sinf(x*.10f)+1.5f*cosf(x*.22f));for(int y=horizon;y<NY;++y){unsigned h=hash(x+y*NX);if(y==horizon||h%5<2)write(x,y,12,y==horizon?'_':h%3==0?':':'.',rgb(82+(y-horizon)*3,120+(y-horizon)*3,157+(y-horizon)*3));}}
   for(int i=0;i<65;++i){float x=-8.f+16.f*unit(i*19+11),z=-2.f+12.f*unit(i*23+5);put({x,-2.76f,z},'.',rgb(155,194,224));}
+  for(int i=0;i<12;++i){float x=(i%2?1.f:-1.f)*(2.0f+unit(i*9+1)*4.f),z=-1.5f+unit(i*17+2)*9.f;ball({x,-2.77f,z},{.45f+unit(i*8)*.9f,.18f+unit(i*4)*.33f,.55f+unit(i*13)*.8f},rgb(170,210,240),'+');}
   ball({0,-1.55f,0},{1.18f,1.18f,1.18f},snow,'#');
   ball({0,.16f,0},{.94f,.95f,.94f},snow,'+');
   for(int j=0;j<3;++j)ball({0,.52f-.42f*j,-.91f},{.105f,.105f,.105f},coal,'@');
@@ -102,9 +103,12 @@ class Snowman final:public Animation{
   else if(phase<2.2f){
     float t=phase;float travel=2.0f*t+1.1f*t*t;float y=fmaxf(-1.94f,1.92f-2.9f*t*t); if(travel<1.76f)y=fmaxf(y,.16f+sqrtf(fmaxf(0.f,1.76f*1.76f-travel*travel)));float bounce=t>1.12f?.22f*fabsf(sinf((t-1.12f)*10))*fmaxf(0.f,2.2f-t):0;
     head({direction*travel,y+bounce,direction==0?travel:0},1,(direction==0?1.f:-float(direction))*travel/ .79f);
-  }else if(phase>=7.2f){float u=fminf(1.f,(phase-7.2f)/3.4f);float s=u*u*(3-2*u);if(s>.03f)head({0,1.13f+.79f*s,0},s,0);}
+  }else if(phase>=4.2f){float u=fmaxf(0.f,fminf(1.f,(phase-4.85f)/2.7f));float s=u*u*(3-2*u);if(s>.03f)head({0,1.13f+.79f*s,0},s,0);}
   float storm=stormStrength();
-  int count=55+int(storm*180);for(int i=0;i<count;++i){float z=-3.f+unit(i*31+17)*13.f;float x=wrap(unit(i*71+9)*18.f+age*.17f*(1+unit(i))+windX,18.f)-9.f;float y=5.f-wrap(unit(i*41+4)*9.f+age*(.4f+unit(i*17)*.65f)+windY,9.f);put({x,y,z},storm>.4f?'-':(i%5==0?'*':'.'),rgb(155+int(storm*75),190+int(storm*45),235));}
+  int count=75+int(storm*825);for(int i=0;i<count;++i){float z=-3.f+unit(i*31+17)*13.f;float x=wrap(unit(i*71+9)*18.f+age*.17f*(1+unit(i))+windX,18.f)-9.f;float y=5.f-wrap(unit(i*41+4)*9.f+age*(.4f+unit(i*17)*.65f)+windY,9.f);put({x,y,z},storm>.4f?'-':(i%5==0?'*':'.'),rgb(155+int(storm*75),190+int(storm*45),235));}
+  // Screen-space blowing snow / diffuse white veil, independent of geometry depth.
+  // No second framebuffer; whiteout peaks while the new head grows.
+  if(storm>0){for(int y=0;y<NY;++y)for(int x=0;x<NX;++x){int i=y*NX+x;float noise=unit(hash(uint32_t(age*18.f)+uint32_t(i)*37u));float a=storm*(.48f+.45f*noise);uint16_t base=live[i].color;live[i].color=rgb(int((base>>11)*255.f/31*(1-a)+235*a),int(((base>>5)&63)*255.f/63*(1-a)+246*a),int((base&31)*255.f/31*(1-a)+255*a));if(noise<storm*.62f||!live[i].glyph)live[i].glyph=noise<.18f?'#':noise<.48f?'*':noise<.75f?'+':'.';}}
  }
  public:
  bool begin()override{
@@ -127,7 +131,7 @@ class Snowman final:public Animation{
    raster();return true;
  }
  void tilt(int d)override{if(!falling){direction=d;phase=0;falling=true;}}
- void update(float dt)override{age=fmodf(age+dt,210.f);if(falling){phase+=dt;if(phase>=11.4f){falling=false;phase=0;}}float wind=stormStrength();windX=wrap(windX+dt*wind*6.f,18.f);windY=wrap(windY+dt*wind*1.8f,9.f);raster();}
+ void update(float dt)override{age=fmodf(age+dt,210.f);if(falling){phase+=dt;if(phase>=8.4f){falling=false;phase=0;}}float wind=stormStrength();windX=wrap(windX+dt*wind*6.f,18.f);windY=wrap(windY+dt*wind*1.8f,9.f);raster();}
  void snapshot()override{memcpy(view,live,sizeof view);}
  void renderStrip(uint16_t* out,int y)override{
    memset(out,0,LCD_W*STRIP*sizeof(uint16_t));
