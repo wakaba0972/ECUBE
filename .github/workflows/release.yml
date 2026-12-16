@@ -1,7 +1,8 @@
 name: Publish signed ECUBE firmware
 on:
   push:
-    tags: ['v0.*']
+    tags: ['v[0-9]*']
+# Pushing an explicit release tag publishes to the existing signed OTA channel.
 permissions:
   contents: write
 concurrency:
@@ -9,7 +10,6 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release:
-    if: github.repository == 'wakaba0972/ECUBE'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,6 +25,14 @@ jobs:
           arduino-cli config init --overwrite
           arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core install esp32:esp32@3.3.12 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - name: Prepare verified Lua source
+        run: python source/scripts/prepare_lua.py
+      - name: Host animation and persistence tests
+        run: |
+          python source/scripts/test_lua_engine.py
+          python source/scripts/test_nvs_settings.py
+          g++ -std=c++11 source/scripts/test_ota_schedule.cpp -o /tmp/ecube-schedule-test
+          /tmp/ecube-schedule-test
       - name: Compile
         run: arduino-cli compile --fqbn esp32:esp32:pico32:PartitionScheme=min_spiffs --output-dir "$RUNNER_TEMP/ecube-build" source/ECUBE_Engine
       - name: Prepare signed catalog

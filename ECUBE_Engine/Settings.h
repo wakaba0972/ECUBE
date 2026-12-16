@@ -3,6 +3,7 @@
 constexpr int SCENE_COUNT=5, SETTINGS_SCENE=SCENE_COUNT;
 extern const char* const sceneNames[SCENE_COUNT];
 bool settingsLoad();
+void settingsLoadExtra();
 int settingsDefault();
 int settingsNext(int current,int delta);
 Animation* makeSettings();
@@ -29,3 +30,5 @@ void settingsInstallReady();
 
 // Verify durable settings before any OTA image installation.
 bool settingsEnsurePersisted();
+
+int settingsTakeScriptLaunch();

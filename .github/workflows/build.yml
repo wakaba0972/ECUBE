@@ -2,7 +2,9 @@ name: ECUBE firmware build
 on:
   push:
     branches: [main]
+    paths-ignore: ['animations/**', 'ota/**']
   workflow_dispatch:
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -16,6 +18,17 @@ jobs:
           arduino-cli config init --overwrite
           arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core install esp32:esp32@3.3.12 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - name: Prepare verified Lua source
+        run: python scripts/prepare_lua.py
+      - name: Install host catalog test dependencies
+        run: sudo apt-get update && sudo apt-get install -y libcjson1 libssl-dev
+      - name: Host Lua integration and regression tests
+        run: |
+          python scripts/test_lua_engine.py
+          python scripts/test_nvs_settings.py
+          python scripts/test_script_catalog.py
+          g++ -std=c++11 scripts/test_ota_schedule.cpp -o /tmp/ecube-schedule-test
+          /tmp/ecube-schedule-test
       - name: Compile
         run: arduino-cli compile --fqbn esp32:esp32:pico32:PartitionScheme=min_spiffs --output-dir build ECUBE_Engine
       - name: Validate OTA slot size

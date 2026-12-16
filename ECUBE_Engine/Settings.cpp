@@ -1,4 +1,6 @@
 #include "Settings.h"
+#include "LuaAnimation.h"
+#include "ScriptCatalog.h"
 #include "Config.h"
 #include "Version.h"
 #include "NetworkCheck.h"
@@ -34,7 +36,18 @@ struct ConfigV6 {uint8_t order[7]; uint8_t mask, first; char ssid[33], pass[65];
 struct ConfigV7 {uint8_t order[4]; uint8_t mask, first; char ssid[33], pass[65]; uint8_t lowHeat, brightness;};
 struct Config {uint8_t order[SCENE_COUNT]={0,1,2,3,4}; uint8_t mask=ALL_MASK, first=0; char ssid[33]={}, pass[65]={}; uint8_t lowHeat=0, brightness=100;};
 static_assert(sizeof(ConfigV2)==106 && sizeof(ConfigV3)==108 && sizeof(ConfigV4)==107 && sizeof(ConfigV5)==108 && sizeof(ConfigV6)==109 && sizeof(ConfigV7)==106 && sizeof(Config)==107,"Unexpected settings layout");
-Config cfg; bool running=false, apOK=false; constexpr char apName[]="ECUBE"; char formToken[17]; constexpr char apPassword[]="12345678"; WebServer* server=nullptr;
+int scriptLaunch=-1;
+Config cfg;
+// Independent ID-based preferences for downloaded pages. Never change cfg8.
+struct ExtraPrefs{uint32_t magic=0x45435031;char id[SCRIPT_MAX_EXTRA][21]={};uint8_t disabled[SCRIPT_MAX_EXTRA]={};char first[21]={};};
+ExtraPrefs extraPrefs;
+bool validExtraId(const char* id){for(size_t i=0;i<21;i++){char c=id[i];if(!c)return true;if(!((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_'))return false;}return false;}
+bool validExtraPrefs(const ExtraPrefs& p){if(p.magic!=0x45435031||!validExtraId(p.first))return false;for(int i=0;i<SCRIPT_MAX_EXTRA;i++){if(!validExtraId(p.id[i])||p.disabled[i]>1)return false;if(p.id[i][0])for(int j=0;j<i;j++)if(!strcmp(p.id[i],p.id[j]))return false;}return true;}
+int extraPrefIndex(const char* id){if(!id)return -1;for(int i=0;i<SCRIPT_MAX_EXTRA;i++)if(extraPrefs.id[i][0]&&!strcmp(extraPrefs.id[i],id))return i;return -1;}
+bool extraEnabled(int slot){int i=extraPrefIndex(luaSceneId(slot));return i<0||!extraPrefs.disabled[i];}
+int orderedExtras(int* out,bool enabledOnly){int n=0;for(int i=0;i<SCRIPT_MAX_EXTRA;i++){int slot=luaSceneFind(extraPrefs.id[i]);if(slot>=SCRIPT_DYNAMIC_FIRST&&(!enabledOnly||extraEnabled(slot)))out[n++]=slot;}for(int i=0;i<scriptExtraCount();i++){int slot=SCRIPT_DYNAMIC_FIRST+i;bool seen=false;for(int j=0;j<n;j++)if(out[j]==slot)seen=true;if(!seen&&(!enabledOnly||extraEnabled(slot)))out[n++]=slot;}return n;}
+bool saveExtraPrefs(const ExtraPrefs& next){if(!validExtraPrefs(next))return false;Preferences p;if(!p.begin("ecube-scripts",false))return false;bool ok=p.putBytes("order1",&next,sizeof next)==sizeof next;ExtraPrefs read;ok=ok&&p.getBytes("order1",&read,sizeof read)==sizeof read&&!memcmp(&next,&read,sizeof next);p.end();if(ok)extraPrefs=next;return ok;}
+bool running=false, apOK=false; constexpr char apName[]="ECUBE"; char formToken[17]; constexpr char apPassword[]="12345678"; WebServer* server=nullptr;
 bool pageDirty=false, exitRequested=false;
 uint32_t idleSince=0, failedSince=0;
 bool idleTracking=false, failed=false;
@@ -49,7 +62,7 @@ char githubMessage[100]="Not tested";
 std::atomic<bool> probeBusy{false};
 char probeResult[100];
 std::atomic<bool> probeDone{false};
-int firmwareJob=0; // 0 diagnostic, 1 manual latest, 2 scheduled latest
+int firmwareJob=0; // 0 diagnostic, 1 manual latest, 2 scheduled latest, 3 scripts only
 bool installed=false, jobOK=false, jobKeepAP=false;
 std::atomic<bool> installRequested{false}, installReady{false};
 OtaSchedule schedule;
@@ -83,7 +96,15 @@ void firmwareTask(void*){
   }
  }
  if(connected){
-  if(otaKeyReady())jobOK=otaUpdateLatest(false,prepareInstall,installed,probeResult,sizeof probeResult);
+  // Lua may use much more RAM than the old native scenes. Keep playback
+  // uninterrupted when Wi-Fi fails; only suspend a connected low-heap scene
+  // before allocating TLS buffers. The frame owner joins the worker first.
+  bool ready=jobKeepAP||((ESP.getFreeHeap()>=140*1024)&&(ESP.getMaxAllocHeap()>=80*1024))||prepareInstall();
+  if(!ready)snprintf(probeResult,sizeof probeResult,"Unable to release scene memory; update deferred");
+  else if(otaKeyReady()){
+   if(firmwareJob==3){if(networkGitHubProbe(probeResult,sizeof probeResult,false))jobOK=otaSyncScripts(prepareInstall,probeResult,sizeof probeResult);}
+   else jobOK=otaUpdateLatest(false,prepareInstall,installed,probeResult,sizeof probeResult);
+  }
   else {networkGitHubProbe(probeResult,sizeof probeResult);snprintf(probeResult,sizeof probeResult,"OTA signing key not configured");}
  }else snprintf(probeResult,sizeof probeResult,cfg.ssid[0]?"Router WiFi timeout (15 s)":"No router WiFi configured");
  if(!jobKeepAP){WiFi.disconnect(false,false);settingsRadioOff();}
@@ -93,7 +114,7 @@ void firmwareTask(void*){
 bool launchFirmwareJob(int kind){
  firmwareJob=kind;jobKeepAP=server!=nullptr;installed=false;jobOK=false;
  installRequested=false;installReady=false;probeDone=false;probeBusy=true;
- snprintf(firmwareMessage,sizeof firmwareMessage,"Checking latest signed release...");
+ snprintf(firmwareMessage,sizeof firmwareMessage,kind==3?"Checking signed animations...":"Checking latest signed release...");
  if(xTaskCreate(firmwareTask,"firmware-ota",12288,nullptr,1,nullptr)!=pdPASS){
   probeBusy=false;snprintf(firmwareMessage,sizeof firmwareMessage,"Cannot allocate OTA task");return false;
  }
@@ -175,13 +196,22 @@ String pageHeader(const char* title){
  :root{color-scheme:dark;--bg:#0b0e13;--card:#141922;--border:#293140;--muted:#a0aec0;--text:#edf2f8;--accent:#80e5c0}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,sans-serif}main{max-width:640px;margin:auto;padding:28px 20px 48px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:26px}.brand{font-size:23px;font-weight:750;letter-spacing:.13em}.badge{font-size:11px;letter-spacing:.08em;color:var(--accent);border:1px solid #31584e;border-radius:20px;padding:5px 10px;background:#14251f}nav{display:flex;gap:5px;padding:5px;background:#111620;border:1px solid var(--border);border-radius:12px;margin-bottom:30px}nav a{flex:1;text-align:center;text-decoration:none;color:var(--muted);padding:10px 8px;border-radius:8px;font-weight:600}nav a[aria-current=page]{color:var(--text);background:#263242}h1{font-size:27px;line-height:1.2;margin:0 0 8px;letter-spacing:-.035em}p{color:var(--muted);margin:0 0 24px}fieldset{min-width:0;margin:0 0 20px;padding:18px;border:1px solid var(--border);background:var(--card);border-radius:14px}legend{padding:0 8px;font-weight:650;color:var(--text)}label{display:block;margin:0 0 15px;color:#c7d1df;font-size:13px;font-weight:550}label:last-child{margin-bottom:0}input:not([type=checkbox]),select{display:block;width:100%;min-width:0;margin-top:7px;padding:12px;border:1px solid #364154;border-radius:9px;background:#0d121a;color:var(--text);font:inherit;font-size:16px;min-height:46px}input::placeholder{color:#8491a4;font-size:13px}input[type=checkbox]{accent-color:var(--accent);width:18px;height:18px;vertical-align:middle;margin:0 7px 0 0}.fixed{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:13px;background:#1b2530;border:1px dashed #3c4b5b;border-radius:9px;margin:0 0 15px;color:#cbd5e1;font-size:13px}.fixed strong{font-size:12px;color:var(--accent)}button{width:100%;min-height:48px;padding:12px 16px;border:0;border-radius:10px;background:var(--accent);color:#09251d;font:inherit;font-weight:750;cursor:pointer}button:hover{background:#a1f2d5}a:focus-visible,input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}footer{margin-top:26px;text-align:center;color:var(--muted);font-size:12px}@media(max-width:380px){main{padding:20px 12px}fieldset{padding:12px}nav a{font-size:13px}}
  input[type=range]{accent-color:var(--accent);padding:0;border:0;background:transparent;min-height:32px} .rangehead{display:flex;justify-content:space-between;align-items:center} output{color:var(--accent);font-size:16px}
  </style></head><body><main><header><div class='brand'>ECUBE</div><span class='badge'>LOCAL SETTINGS</span></header><nav>)HTML");
- bool wifi=strcmp(title,"System settings")==0; bool firmware=strcmp(title,"Firmware")==0;
- h+=F("<a href='/'");if(!wifi&&!firmware)h+=F(" aria-current='page'");h+=F(">Animation pages</a><a href='/wifi'");if(wifi)h+=F(" aria-current='page'");h+=F(">System settings</a><a href='/firmware'");if(firmware)h+=F(" aria-current='page'");h+=F(">Firmware</a></nav><h1>");h+=title;h+=F("</h1>");return h;
+ bool wifi=strcmp(title,"System settings")==0; bool firmware=strcmp(title,"Firmware")==0; bool scripts=strcmp(title,"Lua scripts")==0;
+ h+=F("<a href='/'");if(!wifi&&!firmware&&!scripts)h+=F(" aria-current='page'");h+=F(">Animation pages</a><a href='/wifi'");if(wifi)h+=F(" aria-current='page'");h+=F(">System settings</a><a href='/firmware'");if(firmware)h+=F(" aria-current='page'");h+=F(">Firmware</a><a href='/scripts'");if(scripts)h+=F(" aria-current='page'");h+=F(">Lua</a></nav><h1>");h+=title;h+=F("</h1>");return h;
 }
 void formStart(String& h,const char* action){h+="<form method='post' action='";h+=action;h+="'><input type='hidden' name='token' value='";h+=formToken;h+="'>";}
 bool checkPost(){if(!authorized())return false;if(server->arg("token")!=formToken){server->send(403,"text/plain","Invalid form token. Reload settings.");return false;}return true;}
 void savedPage(const char* path){server->sendHeader("Location",path);server->send(303,"text/plain","Saved");}
-void root(){if(!authorized())return;String h=pageHeader("Animation pages");formStart(h,"/save-animations");h+=F("<p>All animations are enabled. Wi-Fi settings is always page 2.</p><fieldset><legend>Page order</legend>");for(int i=0;i<SCENE_COUNT;++i){if(i==1)h+=F("<div class='fixed'><span>Position 2: Wi-Fi settings</span><strong>FIXED</strong></div>");h+="<label>Position ";h+=String(i==0?1:i+2);h+=" <select name='o";h+=String(i);h+="'>";for(int j=0;j<SCENE_COUNT;++j){h+="<option value='";h+=String(j);h+="'";if(cfg.order[i]==j)h+=" selected";h+=">";h+=sceneNames[j];h+="</option>";}h+="</select></label>";}h+=F("</fieldset><label>Boot default <select name='first'>");for(int j=0;j<SCENE_COUNT;++j){h+="<option value='";h+=String(j);h+="'";if(cfg.first==j)h+=" selected";h+=">";h+=sceneNames[j];h+="</option>";}h+=F("</select></label><button>Save animation settings</button></form><footer>ECUBE Engine &middot; Local configuration</footer></main></body></html>");server->send(200,"text/html",h);}
+int scriptSlot(){String s=server->arg("slot");if(!s.length()||s.length()>2)return -1;for(unsigned i=0;i<s.length();i++)if(s[i]<'0'||s[i]>'9')return -1;int slot=s.toInt();return luaSceneValid(slot)?slot:-1;}
+void scriptsPage(){if(!authorized())return;if(probeBusy||scanPending){server->send(409,"text/plain","Network busy; retry");return;}int slot=scriptSlot();if(slot<0)slot=0;String h=pageHeader("Lua scripts");h+=F("<p>Built-in and signed remote Lua animations. Local overrides take priority. Failed scripts fall back to the previous signed version or embedded script. Run closes the local Wi-Fi page.</p>");h+=F("<p>Engine API: ");h+=String(SCRIPT_ENGINE_API);h+=F("; signed catalog revision: ");h+=String(scriptCatalogRevision());h+=F("</p><pre>");h+=esc(firmwareMessage);h+=F("</pre>");formStart(h,"/script-sync");h+=F("<button>Sync Animations</button></form><fieldset><legend>Choose animation</legend>");for(int i=0;i<SCRIPT_DYNAMIC_FIRST+scriptExtraCount();i++){if(!luaSceneValid(i))continue;h+=F("<a style='display:block;padding:7px' href='/scripts?slot=");h+=String(i);h+=F("'>");h+=luaSceneId(i);h+=F("</a>");}h+=F("</fieldset>");bool ready=luaStorageBegin();h+=F("<fieldset><legend>Diagnostics</legend><p>Last played scene: ");h+=String(luaLastFPS(),1);h+=F(" FPS; update ");h+=String(luaLastUpdateMs(),2);h+=F(" ms; draw ");h+=String(luaLastDrawMs(),2);h+=F(" ms; Lua VM ");h+=String((unsigned)luaLastVMBytes());h+=F(" bytes.</p>");auto prof=luaLastRenderStats();h+=F("<p>Native calls: ");h+=String(prof.calls);h+=F("; triangles: ");h+=String(prof.triangles);h+=F("; rasterized: ");h+=String(prof.rasterized);h+=F("; LOD: ");h+=String(prof.lod);h+=F("; dropped frames: ");h+=String(prof.dropped);h+=F("; peak VM: ");h+=String((unsigned)prof.peakVM);h+=F(" bytes. Surfaces: ");h+=String(prof.surfaceMs,2);h+=F(" ms; indexed meshes: ");h+=String(prof.indexedMs,2);h+=F(" ms; point clouds: ");h+=String(prof.cloudMs,2);h+=F(" ms; retained groups: ");h+=String(prof.retainedMs,2);h+=F(" ms (ops ");h+=String(prof.retainedOps);h+=F("); screen: ");h+=String(prof.screenMs,2);h+=F(" ms; particles: ");h+=String(prof.particleMs,2);h+=F(" ms; other/VM: ");h+=String(prof.otherMs,2);h+=F(" ms.</p><p>SPIFFS: ");h+=String((unsigned)luaStorageUsed());h+=F(" / ");h+=String((unsigned)luaStorageCapacity());h+=F(" bytes used.</p><p>");h+=esc(luaStorageStatus());h+=F("</p><pre style='white-space:pre-wrap'>");h+=esc(luaLastError());h+=F("</pre></fieldset>");if(!ready){h+=F("<p>Script storage is not mounted. Built-in scripts remain available. Initialize only if no existing scripts need recovery.</p>");formStart(h,"/script-init");h+=F("<button name='retry' value='yes'>Retry mount (keep data)</button></form><br>");formStart(h,"/script-init");h+=F("<label><input name='confirm' type='checkbox' value='yes'> I understand this may erase the SPIFFS script partition (not NVS).</label><button>Initialize script storage</button></form>");}String text;bool overridden=luaReadOverride(slot,text);if(!overridden)luaReadEffective(slot,text);h+=F("<fieldset><legend>");h+=luaSceneId(slot);h+=overridden?" (local override)":" (effective signed / built-in source)";h+=F("</legend>");formStart(h,"/script-save");h+=F("<input type='hidden' name='slot' value='");h+=String(slot);h+=F("'><textarea name='source' maxlength='8192' spellcheck='false' style='width:100%;height:320px;background:#0d121a;color:#edf2f8;font:12px monospace'>");h+=esc(text.c_str());h+=F("</textarea><button>Save script override</button></form><br>");formStart(h,"/script-run");h+=F("<input type='hidden' name='slot' value='");h+=String(slot);h+=F("'><button>Run selected slot</button></form><br>");formStart(h,"/script-remove");h+=F("<input type='hidden' name='slot' value='");h+=String(slot);h+=F("'><button>Delete local override / Restore distributed source</button></form><p><a href='/script-source?slot=");h+=String(slot);h+=F("'>View / download source</a></p></fieldset></main></body></html>");server->send(200,"text/html",h);}
+void scriptSource(){if(!authorized())return;if(probeBusy||scanPending){server->send(409,"text/plain","Network busy; retry");return;}int slot=scriptSlot();if(slot<0){server->send(400,"text/plain","Invalid slot");return;}String s;if(!luaReadEffective(slot,s)){server->send(404,"text/plain","Script unavailable");return;}server->sendHeader("Content-Disposition",String("attachment; filename=")+luaSceneId(slot)+".lua");server->send(200,"text/plain; charset=utf-8",s);}
+bool scriptPost(){if(!checkPost())return false;if(probeBusy||scanPending||staPending){server->send(409,"text/plain","Network busy; retry");return false;}return true;}
+void scriptSync(){if(!scriptPost())return;if(!cfg.ssid[0]||!otaKeyReady()){server->send(409,"text/plain","Router Wi-Fi and signing key required");return;}if(!launchFirmwareJob(3)){server->send(500,"text/plain","Cannot allocate sync task");return;}savedPage("/firmware");}
+void scriptInit(){if(!scriptPost())return;luaStorageRetry();if(server->arg("retry")=="yes"){if(!luaStorageBegin()){server->send(500,"text/plain",luaStorageStatus());return;}scriptCatalogLoad();savedPage("/scripts");return;}if(server->arg("confirm")!="yes"){server->send(400,"text/plain","Explicit confirmation required");return;}if(!luaStorageBegin(true)){server->send(500,"text/plain",luaStorageStatus());return;}scriptCatalogLoad();savedPage("/scripts");}
+void scriptSave(){if(!scriptPost())return;int slot=scriptSlot();String text=server->arg("source");if(slot<0||!text.length()||text.length()>LUA_SCRIPT_MAX){server->send(400,"text/plain","Invalid slot or script (max 8192 bytes)");return;}if(!luaValidateSource(text)){server->send(400,"text/plain","Script failed validation; previous script retained");return;}if(!luaWriteOverride(slot,text)){server->send(500,"text/plain","Script storage unavailable or write failed");return;}String url=String("/scripts?slot=")+slot;savedPage(url.c_str());}
+void scriptRemove(){if(!scriptPost())return;int slot=scriptSlot();if(slot<0||!luaRemoveOverride(slot)){server->send(400,"text/plain","Unable to remove override");return;}String url=String("/scripts?slot=")+slot;savedPage(url.c_str());}
+void scriptRun(){if(!scriptPost())return;int slot=scriptSlot();if(slot<0){server->send(400,"text/plain","Invalid slot");return;}server->send(200,"text/plain","Starting animation. Local Wi-Fi will disconnect.");scriptLaunch=slot;}
+void root(){if(!authorized())return;String h=pageHeader("Animation pages");formStart(h,"/save-animations");h+=F("<p>Built-in order and boot default are preserved. A published catalog controls which built-ins are visible; hidden built-ins remain recoverable from the Lua tab. Downloaded extras follow the built-ins. Wi-Fi settings is always page 2.</p><fieldset><legend>Page order</legend>");for(int i=0;i<SCENE_COUNT;++i){if(i==1)h+=F("<div class='fixed'><span>Position 2: Wi-Fi settings</span><strong>FIXED</strong></div>");h+="<label>Position ";h+=String(i==0?1:i+2);h+=" <select name='o";h+=String(i);h+="'>";for(int j=0;j<SCENE_COUNT;++j){h+="<option value='";h+=String(j);h+="'";if(cfg.order[i]==j)h+=" selected";h+=">";h+=sceneNames[j];h+="</option>";}h+="</select></label>";}h+=F("</fieldset><label>Boot default <select name='first'>");for(int j=0;j<SCENE_COUNT;++j){h+="<option value='";h+=String(j);h+="'";if(cfg.first==j)h+=" selected";h+=">";h+=sceneNames[j];h+="</option>";}h+=F("</select></label><button>Save animation settings</button></form>");if(scriptExtraCount()){int order[SCRIPT_MAX_EXTRA];int n=orderedExtras(order,false);formStart(h,"/save-extra-pages");h+=F("<fieldset><legend>Downloaded animations</legend><p>These pages follow the built-ins. Disable to hide from navigation; the Lua tab can still run them.</p>");for(int i=0;i<n;i++){h+=F("<label>Downloaded position ");h+=String(i+1);h+=F(" <select name='e");h+=String(i);h+=F("'>");for(int j=0;j<scriptExtraCount();j++){int slot=SCRIPT_DYNAMIC_FIRST+j;h+=F("<option value='");h+=String(slot);h+=F("'");if(slot==order[i])h+=F(" selected");h+=F(">");h+=luaSceneId(slot);h+=F("</option>");}h+=F("</select></label>");}for(int j=0;j<scriptExtraCount();j++){int slot=SCRIPT_DYNAMIC_FIRST+j;h+=F("<label><input type='checkbox' name='d");h+=String(slot);h+=F("'");if(!extraEnabled(slot))h+=F(" checked");h+=F("> Hide ");h+=luaSceneId(slot);h+=F("</label>");}h+=F("<label>Downloaded boot override <select name='extraFirst'><option value='-1'>Use built-in boot default</option>");for(int j=0;j<scriptExtraCount();j++){int slot=SCRIPT_DYNAMIC_FIRST+j;h+=F("<option value='");h+=String(slot);h+=F("'");if(!strcmp(extraPrefs.first,luaSceneId(slot)))h+=F(" selected");h+=F(">");h+=luaSceneId(slot);h+=F("</option>");}h+=F("</select></label></fieldset><button>Save downloaded page settings</button></form>");}h+=F("<footer>ECUBE Engine &middot; Local configuration</footer></main></body></html>");server->send(200,"text/html",h);}
 void networkStatus(){if(!authorized())return;String h;
  h+=F("AP: Active\nRouter: ");h+=staMessage;
  h+=F("\nWiFi status: ");h+=String((int)WiFi.status());
@@ -229,6 +259,7 @@ void firmwareInstall(){
  if(server->hasArg("build")){server->send(400,"text/plain","Version selection is not supported");return;}
  launchFirmwareJob(1);savedPage("/firmware");
 }
+void submitExtraPages(){if(!scriptPost())return;ExtraPrefs next;unsigned seen=0;for(int i=0;i<scriptExtraCount();i++){String value=server->arg("e"+String(i));int slot=value.toInt();int idx=slot-SCRIPT_DYNAMIC_FIRST;if(value!=String(slot)||idx<0||idx>=scriptExtraCount()||(seen&(1u<<idx))){server->send(400,"text/plain","Use each downloaded animation once");return;}seen|=1u<<idx;strcpy(next.id[i],luaSceneId(slot));next.disabled[i]=server->hasArg("d"+String(slot));}String f=server->arg("extraFirst");if(f!="-1"){int slot=f.toInt();if(f!=String(slot)||slot<SCRIPT_DYNAMIC_FIRST||!luaSceneValid(slot)||server->hasArg("d"+String(slot))){server->send(400,"text/plain","Choose an enabled downloaded boot page");return;}strcpy(next.first,luaSceneId(slot));}if(!saveExtraPrefs(next)){server->send(500,"text/plain","Downloaded page preferences not saved");return;}savedPage("/");}
 void submitAnimations(){if(!checkPost())return;if(probeBusy){server->send(409,"text/plain","Network busy");return;}Config c=cfg;c.mask=ALL_MASK;for(int i=0;i<SCENE_COUNT;++i){String v=server->arg("o"+String(i));if(v.length()!=1||v[0]<'0'||v[0]>='0'+SCENE_COUNT){server->send(400,"text/plain","Invalid order");return;}c.order[i]=v[0]-'0';}String f=server->arg("first");if(f.length()!=1||f[0]<'0'||f[0]>='0'+SCENE_COUNT){server->send(400,"text/plain","Invalid default");return;}c.first=f[0]-'0';if(!valid(c)){server->send(400,"text/plain","Use each animation exactly once.");return;}if(!save(c)){server->send(500,"text/plain","NVS write failed");return;}cfg=c;savedPage("/");}
 void submitWifi(){if(!checkPost())return;if(probeBusy||scanPending){server->send(409,"text/plain","Network busy; retry after test");return;}Config c=cfg;String power=server->arg("power"),brightness=server->arg("brightness");if((power!="0"&&power!="1")||brightness.length()==0||brightness.length()>3){server->send(400,"text/plain","Invalid power/display settings");return;}for(unsigned i=0;i<brightness.length();++i){if(brightness[i]<'0'||brightness[i]>'9'){server->send(400,"text/plain","Invalid brightness");return;}}long level=brightness.toInt();if(level>100){server->send(400,"text/plain","Invalid brightness");return;}c.lowHeat=power=="1";c.brightness=uint8_t(level);String s=server->arg("ssid"),p=server->arg("pass");if(s.length()>32||p.length()>64||(p.length()&&p.length()<8)){server->send(400,"text/plain","Invalid Wi-Fi credentials (password 8-64 characters or open network)");return;}if(s!=cfg.ssid)c.pass[0]=0;strlcpy(c.ssid,s.c_str(),sizeof c.ssid);if(server->hasArg("clear"))c.pass[0]=0;else if(p.length())strlcpy(c.pass,p.c_str(),sizeof c.pass);if(!save(c)){server->send(500,"text/plain","NVS write failed");return;}bool changed=strcmp(cfg.ssid,c.ssid)||strcmp(cfg.pass,c.pass);cfg=c;if(changed)reconnectRequested=true;displayBrightness(cfg.brightness?cfg.brightness:15);savedPage("/wifi");}
 class SettingsPage:public TextPage {
@@ -253,7 +284,7 @@ class SettingsPage:public TextPage {
    Serial.printf("AP: tx power reduced=%d; softAP\n",powerOK); Serial.flush();
    apOK=WiFi.softAP(apName, apPassword, 1, false, 2);
    Serial.printf("AP: softAP result=%d heap=%u\n",apOK,(unsigned)ESP.getFreeHeap()); Serial.flush();
-   if(apOK){Serial.println("AP: starting WebServer"); Serial.flush(); server=new(std::nothrow) WebServer(80);if(server){server->on("/",HTTP_GET,root);server->on("/firmware",HTTP_GET,firmwarePage);server->on("/api/firmware",HTTP_GET,firmwareStatus);server->on("/firmware-install",HTTP_POST,firmwareInstall);server->on("/wifi",HTTP_GET,wifiPage);server->on("/save-animations",HTTP_POST,submitAnimations);server->on("/save-wifi",HTTP_POST,submitWifi);server->on("/save-dns",HTTP_POST,saveDns);server->on("/api/network",HTTP_GET,networkStatus);server->on("/scan-networks",HTTP_POST,networkScan);server->on("/reconnect",HTTP_POST,networkReconnect);server->on("/test-github",HTTP_POST,networkProbe);server->on("/sync-time",HTTP_POST,syncBrowserClock);server->begin();Serial.println("AP: WebServer ready"); Serial.flush();}}
+   if(apOK){Serial.println("AP: starting WebServer"); Serial.flush(); server=new(std::nothrow) WebServer(80);if(server){server->on("/",HTTP_GET,root);server->on("/scripts",HTTP_GET,scriptsPage);server->on("/script-source",HTTP_GET,scriptSource);server->on("/script-init",HTTP_POST,scriptInit);server->on("/script-sync",HTTP_POST,scriptSync);server->on("/script-save",HTTP_POST,scriptSave);server->on("/script-remove",HTTP_POST,scriptRemove);server->on("/script-run",HTTP_POST,scriptRun);server->on("/firmware",HTTP_GET,firmwarePage);server->on("/api/firmware",HTTP_GET,firmwareStatus);server->on("/firmware-install",HTTP_POST,firmwareInstall);server->on("/wifi",HTTP_GET,wifiPage);server->on("/save-animations",HTTP_POST,submitAnimations);server->on("/save-extra-pages",HTTP_POST,submitExtraPages);server->on("/save-wifi",HTTP_POST,submitWifi);server->on("/save-dns",HTTP_POST,saveDns);server->on("/api/network",HTTP_GET,networkStatus);server->on("/scan-networks",HTTP_POST,networkScan);server->on("/reconnect",HTTP_POST,networkReconnect);server->on("/test-github",HTTP_POST,networkProbe);server->on("/sync-time",HTTP_POST,syncBrowserClock);server->begin();Serial.println("AP: WebServer ready"); Serial.flush();}}
    if(!apOK||!server){settingsStop();}
    else {idleSince=millis();idleTracking=true;startSta();}
    displayBacklight(true);
@@ -369,14 +400,16 @@ bool settingsEnsurePersisted(){
  if(!cfg.ssid[0]){Serial.println("NVS OTA preflight: no configured Wi-Fi");return false;}
  bool ok=save(cfg);Serial.printf("NVS OTA preflight: %s\n",ok?"verified":"FAILED; update deferred");return ok;
 }
-int settingsDefault(){return cfg.first;}
-int settingsNext(int current,int delta){int slots[SCENE_COUNT+1];slots[0]=cfg.order[0];slots[1]=SETTINGS_SCENE;for(int i=1;i<SCENE_COUNT;++i)slots[i+1]=cfg.order[i];int pos=0;for(int i=0;i<=SCENE_COUNT;++i)if(slots[i]==current)pos=i;return slots[(pos+(delta<0?-1:1)+SCENE_COUNT+1)%(SCENE_COUNT+1)];}
+void settingsLoadExtra(){extraPrefs=ExtraPrefs{};Preferences p;if(p.begin("ecube-scripts",true)){ExtraPrefs loaded;if(p.getBytesLength("order1")==sizeof loaded&&p.getBytes("order1",&loaded,sizeof loaded)==sizeof loaded&&validExtraPrefs(loaded))extraPrefs=loaded;p.end();}}
+int settingsDefault(){int slot=luaSceneFind(extraPrefs.first);if(slot>=SCRIPT_DYNAMIC_FIRST&&extraEnabled(slot))return slot;if(scriptBuiltinVisible(cfg.first))return cfg.first;for(int i=0;i<SCENE_COUNT;i++)if(scriptBuiltinVisible(cfg.order[i]))return cfg.order[i];int extra[SCRIPT_MAX_EXTRA];return orderedExtras(extra,true)?extra[0]:0;}
+int settingsNext(int current,int delta){int pages[SCENE_COUNT+SCRIPT_MAX_EXTRA];int n=0;for(int i=0;i<SCENE_COUNT;i++)if(scriptBuiltinVisible(cfg.order[i]))pages[n++]=cfg.order[i];n+=orderedExtras(pages+n,true);if(!n)pages[n++]=0;int slots[SCENE_COUNT+SCRIPT_MAX_EXTRA+1];slots[0]=pages[0];slots[1]=SETTINGS_SCENE;for(int i=1;i<n;i++)slots[i+1]=pages[i];n++;int pos=-1;for(int i=0;i<n;i++)if(slots[i]==current)pos=i;if(pos<0)return settingsDefault();return slots[(pos+(delta<0?-1:1)+n)%n];}
 Animation* makeSettings(){return new(std::nothrow) SettingsPage;}
 void settingsRadioOff(){WiFi.persistent(false);WiFi.mode(WIFI_OFF);}
 bool settingsFrameDirty(){static int last=-1;int p=otaProgress();bool dirty=pageDirty||p!=last;last=p;pageDirty=false;return dirty;}
 bool settingsService(){
  if(probeDone.exchange(false)){
   if(firmwareJob){
+   if(!installed)scriptCatalogLoad();
    snprintf(firmwareMessage,sizeof firmwareMessage,"%s",probeResult);Serial.println(firmwareMessage);
    if(firmwareJob==2){schedule.finish(jobOK,networkClockUsable(),time(nullptr),monotonicSeconds());logOtaSchedule();}
    if(jobKeepAP)snprintf(staMessage,sizeof staMessage,"%s",WiFi.status()==WL_CONNECTED?"Connected":"Not connected");
@@ -404,6 +437,7 @@ bool settingsService(){
 }
 bool settingsNetworkBusy(){return probeBusy||scanPending;}
 void settingsStop(){
+ luaStorageRelease();
  staPending=false;scanPending=false;reconnectRequested=false;scanRequested=false;scanOptions="";WiFi.scanDelete();snprintf(githubMessage,sizeof githubMessage,"Not tested");
  if(server){server->stop();delete server;server=nullptr;}
  if(running){WiFi.softAPdisconnect(true);WiFi.mode(WIFI_OFF);}
@@ -471,7 +505,7 @@ void settingsBootCheck(){
  int64_t started=monotonicSeconds();bool ok=firmwareBootCheck(cfg.ssid,cfg.pass);
  schedule.boot(ok,networkClockUsable(),time(nullptr),started);
  logOtaSchedule();
- if(ok)snprintf(firmwareMessage,sizeof firmwareMessage,"Firmware up to date (v%s)",ECUBE_VERSION);
+ if(ok)snprintf(firmwareMessage,sizeof firmwareMessage,"Firmware v%s; animation revision %lu",ECUBE_VERSION,(unsigned long)scriptCatalogRevision());
  else snprintf(firmwareMessage,sizeof firmwareMessage,"%s",firmwareCheckStatus());
 }
 void settingsDailyCheck(bool settingsScene){
@@ -493,8 +527,10 @@ void settingsInstallReady(){installReady.store(true);}
 void otaBootProgress(int percent){
  TextPage page;
  char value[32];snprintf(value,sizeof value,"Downloading %d%%",percent);
- page.add("UPDATING FIRMWARE",rgb(100,255,150));
- page.add(value,rgb(220,220,220));
+ if(percent<0){page.add("CHECKING UPDATES",rgb(100,255,150));page.add("Checking firmware / Lua",rgb(220,220,220));}
+ else{page.add("UPDATING FIRMWARE",rgb(100,255,150));page.add(value,rgb(220,220,220));}
  page.add("Do not power off",rgb(255,180,70));
  displayFrame(page);
 }
+
+int settingsTakeScriptLaunch(){int s=scriptLaunch;scriptLaunch=-1;return s;}

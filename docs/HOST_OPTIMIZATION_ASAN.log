@@ -1,0 +1,66 @@
+Script storage unavailable
+Lua rain: built-in VM=36096 bytes
+BUILTIN 0: 1800 frames, last lit=4496, host time 0.17s, calls=90 tris=0 peakVM=36192 dropped=0
+Script storage unavailable
+Lua aquarium: built-in VM=53359 bytes
+BUILTIN 1: 18000 frames, last lit=1556, host time 1.33s, calls=25 tris=0 peakVM=58831 dropped=0
+Script storage unavailable
+Lua christmas: built-in VM=66091 bytes
+BUILTIN 2: 1800 frames, last lit=13834, host time 2.14s, calls=179 tris=3478 peakVM=66219 dropped=0
+Script storage unavailable
+Lua snow_globe: built-in VM=37014 bytes
+BUILTIN 3: 1800 frames, last lit=11759, host time 2.31s, calls=404 tris=2450 peakVM=54790 dropped=0
+Script storage unavailable
+Lua santa_sleigh: built-in VM=54459 bytes
+BUILTIN 4: 1800 frames, last lit=16623, host time 3.02s, calls=1200 tris=3262 peakVM=56243 dropped=0
+Mounted
+Lua rain: override, VM=19076 bytes
+Mounted
+Lua rain: [string "rain"]:1: ')' expected near <eof>
+Lua source rejected; trying fallback
+Lua rain: built-in VM=36096 bytes
+Mounted
+Lua rain: override, VM=15459 bytes
+Lua rain: script instruction limit exceeded
+Lua rain: built-in VM=36096 bytes
+Mounted
+Lua rain: not enough memory
+Lua source rejected; trying fallback
+Lua rain: built-in VM=36096 bytes
+Mounted
+Lua rain: override, VM=15317 bytes
+Lua rain: non-string error
+Lua rain: built-in VM=36096 bytes
+Mounted
+Lua rain: override, VM=17337 bytes
+Lua rain: native frame work/deadline exceeded
+Lua recovery: rain dropped=1 LOD=1 attempt=1/3
+Mounted
+Lua rain: override, VM=15935 bytes
+Lua rain: [string "rain"]:1: native frame work/deadline exceeded
+Lua recovery: rain dropped=1 LOD=1 attempt=1/3
+Lua rain: [string "rain"]:1: native frame work/deadline exceeded
+Lua recovery: rain dropped=2 LOD=2 attempt=2/3
+Lua rain: [string "rain"]:1: native frame work/deadline exceeded
+Lua recovery: rain dropped=3 LOD=2 attempt=3/3
+Lua rain: [string "rain"]:1: native frame work/deadline exceeded
+Lua rain: built-in VM=36096 bytes
+Mounted
+Lua rain: [string "rain"]:1: bad argument #5 to 'indexed_face' (integer outside engine range)
+Lua rain: [string "rain"]:1: bad argument #2 to 'cloud_set' (integer outside engine range)
+Lua galaxy: signed remote, VM=15466 bytes
+Mounted
+Lua galaxy: signed remote, VM=15563 bytes
+Lua galaxy: [string "galaxy"]:1: bad current
+Lua galaxy: previous signed, VM=15466 bytes
+Mounted
+Lua galaxy: signed remote, VM=15563 bytes
+Lua galaxy: [string "galaxy"]:1: bad current
+Lua galaxy: exhausted sources, switching scene
+Lua rain: [string "rain"]:1: bad argument #2 to 'newindex' (integer outside engine range)
+Validated script: animations/aquarium.lua
+Validated script: animations/christmas.lua
+Validated script: animations/rain.lua
+Validated script: animations/santa_sleigh.lua
+Validated script: animations/snow_globe.lua
+Lua engine host integration: built-ins, offline boot, storage overrides, native API, snapshot, invalid script, timeout and memory-limit fallback passed

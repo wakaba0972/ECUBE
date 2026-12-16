@@ -2,7 +2,7 @@ from pathlib import Path
 p=Path(__file__).resolve().parents[1]
 s=(p/'ECUBE_Engine/Settings.cpp').read_text()
 # Extract actual persistence and migration code into a host harness.
-chunks=[s[s.index('struct LegacyConfig'):s.index('Config cfg;')],s[s.index('bool valid(const Config&'):s.index('bool authorized()')],s[s.index('// Old registry IDs:'):s.index('int settingsDefault()')]]
+chunks=[s[s.index('struct LegacyConfig'):s.index('Config cfg;')],s[s.index('bool valid(const Config&'):s.index('bool authorized()')],s[s.index('// Old registry IDs:'):s.index('void settingsLoadExtra()')]]
 header=r'''#include <cassert>
 #include <cstdint>
 #include <cstring>

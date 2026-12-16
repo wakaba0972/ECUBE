@@ -1,0 +1,88 @@
+Script storage unavailable
+Lua rain: built-in VM=39188 bytes
+BUILTIN 0: 1800 frames, last lit=3192, host time 0.13s, calls=97 tris=0 peakVM=39284 dropped=0
+Script storage unavailable
+Lua aquarium: built-in VM=54403 bytes
+BUILTIN 1: 18000 frames, last lit=2036, host time 0.83s, calls=26 tris=0 peakVM=58355 dropped=0
+Script storage unavailable
+Lua christmas: built-in VM=68656 bytes
+BUILTIN 2: 1800 frames, last lit=13834, host time 1.24s, calls=107 tris=3478 peakVM=68656 dropped=0
+Script storage unavailable
+Lua snow_globe: built-in VM=54030 bytes
+BUILTIN 3: 1800 frames, last lit=11691, host time 0.75s, calls=43 tris=2390 peakVM=57198 dropped=0
+Script storage unavailable
+Lua santa_sleigh: built-in VM=71094 bytes
+BUILTIN 4: 1800 frames, last lit=16623, host time 1.34s, calls=112 tris=3240 peakVM=71094 dropped=0
+Mounted
+Lua rain: override, VM=20120 bytes
+Mounted
+Lua rain: [string "rain"]:1: ')' expected near <eof>
+Lua source rejected; trying fallback
+Lua rain: built-in VM=39188 bytes
+Mounted
+Lua rain: override, VM=16503 bytes
+Lua rain: script instruction limit exceeded
+Lua rain: built-in VM=39188 bytes
+Mounted
+Lua rain: not enough memory
+Lua source rejected; trying fallback
+Lua rain: built-in VM=39188 bytes
+Mounted
+Lua rain: override, VM=16361 bytes
+Lua rain: non-string error
+Lua rain: built-in VM=39188 bytes
+Mounted
+Lua rain: override, VM=18381 bytes
+Lua rain: native frame work/deadline exceeded
+Lua recovery: rain dropped=1 LOD=1 attempt=1/3
+Mounted
+Lua rain: override, VM=16979 bytes
+Lua rain: [string "rain"]:1: native frame work/deadline exceeded
+Lua recovery: rain dropped=1 LOD=1 attempt=1/3
+Lua rain: [string "rain"]:1: native frame work/deadline exceeded
+Lua recovery: rain dropped=2 LOD=2 attempt=2/3
+Lua rain: [string "rain"]:1: native frame work/deadline exceeded
+Lua recovery: rain dropped=3 LOD=2 attempt=3/3
+Lua rain: [string "rain"]:1: native frame work/deadline exceeded
+Lua rain: built-in VM=39188 bytes
+Mounted
+Lua rain: [string "rain"]:1: bad argument #5 to 'indexed_face' (integer outside engine range)
+Lua rain: [string "rain"]:1: bad argument #2 to 'cloud_set' (integer outside engine range)
+Lua rain: override, VM=17074 bytes
+Mounted
+Lua rain: override, VM=18770 bytes
+Mounted
+Lua rain: [string "rain"]:1: retained group capacity exceeded
+Lua rain: [string "rain"]:1: unsupported drawing API in group_record
+Lua rain: [string "rain"]:1: group_record is only allowed during initialization, not nested
+Lua rain: override, VM=19270 bytes
+Mounted
+Lua rain: override, VM=19074 bytes
+Mounted
+Lua rain: [string "rain"]:1: group_record is only allowed during initialization, not nested
+Lua rain: [string "rain"]:1: bad argument #2 to 'group_instances' (instance buffer too short)
+Lua rain: [string "rain"]:1: instance scale outside range
+Generic API4 hierarchy assets, batch instancing, frame equivalence, visibility, material and validation passed
+Lua rain: override, VM=21434 bytes
+Mounted
+Lua rain: [string "rain"]:1: bad argument #2 to 'stamp_set' (integer outside engine range)
+Lua rain: [string "rain"]:1: bad argument #2 to 'fall_draw' (buffer too short for falling field)
+Lua rain: [string "rain"]:1: bad argument #2 to 'path_tail' (path buffer too short)
+API4 retained groups, capacity/unsupported operation rejection, stamps, particle fields, path and indexed palette passed
+Lua galaxy: signed remote, VM=16510 bytes
+Mounted
+Lua galaxy: signed remote, VM=16607 bytes
+Lua galaxy: [string "galaxy"]:1: bad current
+Lua galaxy: previous signed, VM=16510 bytes
+Mounted
+Lua galaxy: signed remote, VM=16607 bytes
+Lua galaxy: [string "galaxy"]:1: bad current
+Lua galaxy: exhausted sources, switching scene
+Lua rain: [string "rain"]:1: bad argument #2 to 'newindex' (integer outside engine range)
+Validated script: animations/aquarium.lua
+Validated script: animations/christmas.lua
+Validated script: animations/rain.lua
+Validated script: animations/santa_sleigh.lua
+Validated script: animations/snow_globe.lua
+Validated script: examples/retained_orbit.lua
+Lua engine host integration: built-ins, offline boot, storage overrides, native API, snapshot, invalid script, timeout and memory-limit fallback passed

@@ -1,0 +1,34 @@
+Lua rain: built-in VM=34735 bytes
+BUILTIN 0: 1800 frames, last lit=5611, host time 0.12s
+Lua aquarium: built-in VM=51998 bytes
+BUILTIN 1: 18000 frames, last lit=1413, host time 0.97s
+Lua christmas: built-in VM=47505 bytes
+BUILTIN 2: 1800 frames, last lit=13834, host time 2.94s
+Lua snow_globe: built-in VM=35575 bytes
+BUILTIN 3: 1800 frames, last lit=11723, host time 1.42s
+Lua santa_sleigh: built-in VM=52757 bytes
+BUILTIN 4: 1800 frames, last lit=16623, host time 2.33s
+Lua rain: override, VM=17715 bytes
+Lua rain: [string "rain"]:1: ')' expected near <eof>
+Lua source rejected; trying fallback
+Lua rain: built-in VM=34735 bytes
+Lua rain: override, VM=14098 bytes
+Lua rain: script instruction/time budget exceeded
+Lua rain: built-in VM=34735 bytes
+Lua rain: not enough memory
+Lua source rejected; trying fallback
+Lua rain: built-in VM=34735 bytes
+Lua rain: override, VM=13956 bytes
+Lua rain: non-string error
+Lua rain: built-in VM=34735 bytes
+Lua galaxy: signed remote, VM=14105 bytes
+Lua galaxy: signed remote, VM=14202 bytes
+Lua galaxy: [string "galaxy"]:1: bad current
+Lua galaxy: previous signed, VM=14105 bytes
+Lua rain: [string "rain"]:1: bad argument #2 to 'newindex' (integer outside engine range)
+Validated script: animations/aquarium.lua
+Validated script: animations/christmas.lua
+Validated script: animations/rain.lua
+Validated script: animations/santa_sleigh.lua
+Validated script: animations/snow_globe.lua
+Lua engine host integration: built-ins, offline boot, storage overrides, native API, snapshot, invalid script, timeout and memory-limit fallback passed

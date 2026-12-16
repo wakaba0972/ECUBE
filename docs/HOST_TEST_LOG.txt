@@ -1,0 +1,22 @@
+Lua rain: built-in VM=34194 bytes
+BUILTIN 0: 1800 frames, last lit=6191, host time 0.21s
+Lua aquarium: built-in VM=34158 bytes
+BUILTIN 1: 18000 frames, last lit=2695, host time 1.09s
+Lua christmas: built-in VM=39950 bytes
+BUILTIN 2: 1800 frames, last lit=17356, host time 1.43s
+Lua snow_globe: built-in VM=35200 bytes
+BUILTIN 3: 1800 frames, last lit=12749, host time 1.76s
+Lua santa_sleigh: built-in VM=43874 bytes
+BUILTIN 4: 1800 frames, last lit=13712, host time 2.03s
+Lua rain: override, VM=17174 bytes
+Lua rain: [string "rain"]:1: ')' expected near <eof>
+Lua override rejected; loading built-in
+Lua rain: built-in VM=34194 bytes
+Lua rain: override, VM=13557 bytes
+Lua rain: script instruction/time budget exceeded
+Lua rain: not enough memory
+Lua override rejected; loading built-in
+Lua rain: built-in VM=34194 bytes
+Lua rain: override, VM=13415 bytes
+Lua rain: non-string error
+Lua engine host integration: built-ins, offline boot, storage overrides, native API, snapshot, invalid script, timeout and memory-limit fallback passed

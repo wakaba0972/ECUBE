@@ -1,115 +1,100 @@
-# ECUBE Engine v0.66 — signed OTA preview
+# ECUBE v1.0 — C++ / Lua Engine
 
-Target: ESP32-PICO-D4 / 4 MiB Flash, Arduino ESP32 3.3.12, 2 x 1,966,080-byte app slots. Existing animations, clock fallback, DNS policy, NVS configuration, and official SDK CA bundle preserved. No external library installation expected. ESP32 compile and hardware testing are still required.
+C++ 原生系統及 2D/3D ASCII 引擎 + Lua 5.4 動畫腳本。由 v0.74 改版，沿用原 ECUBE Git 專案及簽章 OTA 通道。五個場景改寫為 Lua，舊 C++ 實作只留在 `legacy_native/` 供比較，不參與編譯。
 
-## 1. Provision a signing key BEFORE USB flashing
+**Phase 1 可交付測試版：`phase1-r2`（Engine API 4）。** 共用原生渲染器新增可重用的 retained group、批次物件實例、階層 scene graph 共用資產、材質 palette、2D stamp、粒子/路徑批次 API；現有三個 3D 腳本改用通用 API。新增腳本不需為每個場景修改 C++。仍使用 80×60 ASCII、原有 DMA、NVS、OTA 分區與簽章通道。主機測試通過，ESP32 編譯、App 大小、實機 30 FPS 與畫質尚待驗收。先 USB 測試；參考 `docs/PHASE1.md`、`docs/LUA_API.md` 和 `examples/retained_orbit.lua`。
 
-From repository root, using Python 3 and OpenSSL (available with Git for Windows Git Bash or WSL), run in PowerShell (with openssl on PATH):
+## 快速開始（Windows / Arduino IDE）
 
-```powershell
-python scripts/setup_key.py "$HOME/ecube-ota-private.pem"
-```
-
-This creates an EC P-256 private key outside the project, or reuses that key if it already exists, and generates `ECUBE_Engine/OtaPublicKey.h`. Back up the private key securely; never commit it or share it. Do not generate a different key for each release. Without a key, OTA installation fails closed; v0.65 still works as a connectivity diagnostic.
-
-At GitHub `wakaba0972/ECUBE`: Settings > Secrets and variables > Actions > New repository secret; name `ECUBE_OTA_SIGNING_KEY`; value the complete private PEM contents. With GitHub CLI installed and authenticated, the equivalent is:
+1. 將 ZIP 解壓後合併至原 Git 工作樹，保留 `.git/`、`ECUBE_Engine/OtaPublicKey.h` 和 `ota/*.json`。刪除舊的五個原生動畫 `.cpp`（已歸檔至 `legacy_native/`），否則會重複定義工廠函式。
+2. 若要保留既有 OTA 驗證能力，把原有的 `ECUBE_Engine/OtaPublicKey.h` 複製進新專案。不要重新產生簽章私鑰。若沒有複製，準備腳本會產生空白金鑰模板，韌體將不允許安裝 OTA。此 ZIP 刻意不附舊簽章索引。
+3. 開啟 PowerShell，`cd` 到含 `scripts/`、`ECUBE_Engine/` 的目錄，執行：
 
 ```powershell
-Get-Content -Raw "$HOME/ecube-ota-private.pem" | gh secret set ECUBE_OTA_SIGNING_KEY --repo wakaba0972/ECUBE
+python scripts/prepare_lua.py
 ```
 
-Restrict who can push tags or modify workflows, enable account 2FA, review public source and all included licenses before upload. Any actor with the private key or permission to execute arbitrary workflow code with that secret may sign firmware. The included application-level verification is not hardware secure boot. Do not commit Wi-Fi credentials.
+第一次會從 Lua 官方下載 **5.4.9** 原始碼（約 365 KiB），比對官方 SHA-256，安裝到 `ECUBE_Engine/src/lua/`，限制 Lua C 遞迴深度、在共同 luaconf.h 永久設定 LUA_32BITS=1（C 與 C++ ABI 一致）並生成內建腳本 header。只有 VM core、base、math、table 被編譯。不需要 Arduino 外部 Lua library。可用 `python scripts/prepare_lua.py --archive C:\path\lua-5.4.9.tar.gz` 使用已下載的官方檔案。官方來源：https://www.lua.org/ftp/ 。原始碼未隨本 ZIP 附上（交付環境無法下載），不可省略此步驟。
 
-## 2. Upload source and run CI before installing
+4. Arduino IDE 開啟 `ECUBE_Engine/ECUBE_Engine.ino`，使用下列與已驗證 v0.73 相同的設定：
+   - ESP32 Core **3.3.12** / **ESP32 PICO-D4** (`esp32:esp32:pico32:PartitionScheme=min_spiffs`)
+   - 4 MB Flash；Minimal SPIFFS (Large APPS with OTA)；PSRAM 不使用
+   - Erase All Flash Before Sketch Upload = **Disabled**；Upload Speed 若不穩定使用 460800 或 115200
+5. 先 Verify。App 上限 **1,966,080 bytes**；若超過上限，**不要改 Huge APP 或分區表**。使用 USB 安裝測試，先不發布。Serial 115200，`n`/`p` 或原 IMU 手勢切換。
 
-If the remote is empty, initialize Git from this directory (not the inner Arduino sketch folder):
+若本機有 Arduino CLI，也可執行：
 
 ```powershell
-git init
-git add .
-git commit -m "ECUBE v0.66 signed OTA preview"
-git branch -M main
-git remote add origin https://github.com/wakaba0972/ECUBE.git
-git push -u origin main
+arduino-cli compile --fqbn esp32:esp32:pico32:PartitionScheme=min_spiffs --output-dir build ECUBE_Engine
 ```
 
-If remote already has commits, clone it and copy the source into that working tree, preserving `.git` and existing `ota` catalogs. Do not force-push. Confirm `ECUBE firmware build` succeeds in Actions. It compiles with 3.3.12 and verifies binary size <= 1966080. Download artifacts or compile the exact same keyed source in Arduino IDE. Choose 4 MB Flash / Minimal SPIFFS with OTA, erase-all disabled; USB upload once. Use stable power. v0.64 already has the expected partition table. No OTA scheme changes are needed.
+## 直接修改動畫，不重新燒錄
 
-## 3. Web management
+內建場景會從 Lua 腳本執行，而非呼叫舊的 C++ 動畫工廠。開機不需 SD、網路或已格式化的檔案系統。
 
-Enter the second scene, wait 3 seconds. NEW: the `ECUBE` AP is WPA2-protected with the fixed eight-digit password `12345678` displayed on the third line. The IP remains 192.168.4.1; ignore any saved open-network profile and reconnect. This fixed password is a convenience measure, not a strong secret (it is public in source); nearby users who know it can access local settings. Router credentials remain in NVS. Firmware tab shows current/latest signed version, status and progress, with only **Update to Latest** (a fresh check and installation if newer). Historical selection, downgrade, and auto-update preferences are removed; an existing `ota_auto=false` is ignored. The button remains available after an up-to-date check because a new release may appear later. AP-only access, form token, AP+STA and tilt/idle locking remain in place. After installation the device restarts.
+- 切至第 2 頁 Wi-Fi Settings，等待 AP，連到 `ECUBE`，開啟 `192.168.4.1`，點選 **Lua**。
+- 選擇已安裝的場景。首次使用只會自動初始化完全擦空的 128 KiB SPIFFS；若掛載失敗且不是全 FF，不會自動格式化。先按 **Retry mount (keep data)**；如確定不需要原有腳本，再勾選同意並按 **Initialize script storage**。只允許既有 0x3d0000 / 128 KiB 腳本分區，可能清除 Lua 資料，不會擦除 NVS。先備份需保留的腳本。
+- 貼上/編輯 `.lua` 內容，按 Save script override，再按 Run selected slot。Run 會關閉 Wi-Fi 管理頁並開始播放；無需重編譯、OTA 或重啟。
+- 可下載有效腳本、刪除 override 回復遠端簽章版本或內建版本。腳本保存前先在 VM 驗證 init 和短 update；載入或後續執行失敗會嘗試下一個有效來源。Lua 頁面顯示上次 Lua 錯誤、VM 用量、FPS/update/draw 與 SPIFFS 用量，Serial 亦會記錄。
+- 每個 script 上限 8,192 bytes。保存採暫存檔、讀回驗證、舊檔備援及 rename；實體斷電一致性仍需實機測試。使用原本 AP-only/POST token 機制，固定 AP 密碼不是強安全邊界；只載入自己信任的腳本，請勿開放給 Internet。
 
-Automatic checks run on every boot and at Taiwan midnight (UTC+8). If the midnight check fails, retry once at 00:05, then wait until the next midnight. A failed boot check also gets one retry five minutes after completion, unless the regular midnight check or its 00:05 retry comes first. Each connection attempt uses saved router credentials and a 15 s connection timeout. HTTP Date is attempted on every connected check, with running time/NTP/saved time as TLS bootstrap fallbacks; verified HTTPS Date refreshes the clock. With no usable clock, retry once five minutes after the boot check starts, then every 24 hours with a single five-minute retry until synchronized. No saved SSID means no network attempt. Busy network/Web jobs defer scheduled checks until safe. During scheduled checks, animations keep rendering; once a newer signed release is confirmed, the loop frees the active animation at a frame boundary and displays OTA progress. A failed installation recreates the scene (its simulation state restarts). Wi-Fi is turned off after standalone checks; active settings AP is retained. Manual checks do not consume the daily retry allowance. Serial logs show the next Taiwan deadline or relative uptime.
+### GitHub 遠端腳本同步（不需要韌體 OTA）
 
-## 4. Publish first release after successful USB test
+1. 在 `animations/` 新增或修改 `.lua`，檔名必須是小寫英數字或底線（1–20 字元）。每檔最多 8192 bytes、總計最多 40 KiB，五個原有 ID 之外最多五個新增 ID。刪除檔案會在下次成功同步時移除該遠端動畫；若刪除內建 ID，內建備援仍可由 Lua 頁面手動執行。
+2. `git add animations/`、`git commit -m "Update Lua animations"`、`git pull --rebase origin main`、`git push origin main`。不改 Version.h、不打 tag、不執行韌體編譯。純 Lua 變更觸發 `.github/workflows/animations.yml`，測試腳本、使用原本 ECUBE_OTA_SIGNING_KEY 簽署 `ota/animations.json`，並把目錄提交至 main。不要手動修改簽章 JSON。
+3. 裝置於開機或台灣時間午夜先檢查 Firmware；若沒有新韌體才同步 Lua，失敗沿用既有五分鐘重試。也可以在 Web Lua 頁面按 **Sync Animations**（只同步 Lua，不安裝韌體）。新目錄生效後不重啟裝置；會重新載入目前場景，找不到該 ID 時回到預設頁。
+4. 新增的動態頁會出現在 Lua 管理頁及導航列表。Animation Pages 可調整下載頁彼此的順序、隱藏下載頁或設為開機預設。原有五個 ID 及 NVS cfg8 保持不變；新增頁的偏好另存在 ecube-scripts/order1，按 ID 保存。下載頁跟在內建頁之後，Wi-Fi 固定第二頁。簽章目錄移除的內建頁不再自動導航；若所有頁均隱藏/移除，Rain 仍作復原頁。
+5. 同步採 ECDSA P-256 + SHA-256、硬體與 Engine API 2–4 驗證（新目錄為 API 4）、不可變 Git commit URL、拒絕低於本機有效 revision 的索引。未變更檔案從舊 bank 複製，不重新下載。下載至非作用中 SPIFFS bank，驗證內容及 VM 初始執行，讀回驗證後最後提交簽章目錄。開機驗證完整 bank；失敗保留原有效 bank。保留前一個完整 bank 作執行回退。SPIFFS 空間不足則同步失敗，原 bank 保留；local overrides 也占空間。全分區毀損時只剩韌體內建備援，不保證所有斷電時序均可恢復。
 
-```powershell
-git tag v0.66
-git push origin v0.66
+Firmware OTA 優先、只用於系統/C++ 引擎/內建備援改版。遠端 Lua 腳本不需 OTA App 分區或重啟。固定上限是為無 PSRAM 的 PICO-D4；並非無限制下載。
+
+### SD 卡（可選）
+
+`Config.h` 預設 `ECUBE_LUA_SD_ENABLED 0`，因實際 SD GPIO 未確認。確認實體接線後啟用並設定四個 GPIO；使用 HSPI（不同於 LCD 的 SPI3，LCD 沒有 CS，不可直接共用該 bus）。請避免 Flash、IMU、LCD 腳位以及會造成開機問題的 strapping pins。將腳本放入 SD 的 `/animations/`，檔名與專案 `animations/*.lua` 相同。
+
+載入順序：SPIFFS 本機 override → 目前簽章遠端腳本 → 前一有效簽章腳本 → SD 同名檔（如果啟用且成功讀取）→ 內建腳本。動態頁無內建備援時會跳到其他動畫或顯示 Lua 錯誤；被刪除的 ID 不從舊 catalog 復活。Web 編輯/下載管理的是 SPIFFS 或內建版本，不會寫 SD；刪除 SPIFFS override 後，若 SD 有同名檔會使用 SD。重新選擇場景即可載入修改的腳本。SD 驅動/接線未經實機測試。
+
+### 修改韌體內建腳本
+
+編輯 `animations/*.lua`，再執行 `python scripts/prepare_lua.py --embed-only` 產生 `EmbeddedScripts.h`，然後編譯 C++。在 SPIFFS/SD 同名腳本存在時，會優先使用外部腳本。
+
+## 目錄與架構
+
+```text
+ECUBE/
+  ECUBE_Engine/
+    ECUBE_Engine.ino     # C++ boot, worker, registry, navigation
+    Display.cpp         # ST7789 native SPI DMA, active-low PWM
+    IMU.cpp             # Original IMU calibration/filter/navigation
+    Settings.cpp        # NVS, web, local script management
+    NetworkCheck.cpp    # HTTP time, DNS, TLS
+    OTA.cpp             # Signed streaming OTA + signed script bank sync
+    ScriptCatalog.h     # Bounded dynamic registry and API version
+    LuaAnimation.cpp    # VM lifecycle, bounded allocator, binding, snapshot
+    LuaRender.h         # Native 80x60 rasterizer, depth, glyph, camera, light
+    LuaScene.h          # Retained nodes, affine hierarchy, particles, noise
+    EmbeddedScripts.h   # generated from Lua
+    src/lua/            # generated official Lua source; prepare first
+  animations/          # editable Lua scripts / remote catalog input
+  embedded_fallback/   # embedded recovery originals if remote file is removed
+  legacy_native/       # v0.74 C++ animation archive; NOT compiled
+  tests/host/          # desktop integration tests and mocked HAL
+  scripts/             # Lua preparation, host tests, existing OTA scripts
+  docs/                # API, validation and history
 ```
 
-The tag must match `ECUBE_VERSION` and `ECUBE_BUILD` in `Version.h`. Release workflow builds the tagged commit, validates the key against tagged and main public-key headers, verifies prior index, signs the bounded catalog, publishes `firmware.bin` and signed `manifest.json`, then commits signed `ota/latest.json` and `ota/versions.json` to main. It does not publish untagged development builds. If main is protected, allow the appropriate workflow write or publish the generated index via your reviewed process. If index push fails after the release is created, recover via a reviewed commit of the generated signed index or a NEW release; do not overwrite a released tag. GitHub Raw caching can delay visibility. Keep release tags/assets immutable. Current firmware uses `versions.json` as the single source of truth for the latest eligible version. No GitHub REST API request from the device.
+Lua VM 單實例、場景切換釋放；allocator 上限 72 KiB（不含原生場景與系統開銷），每次 update 最多約 300k Lua 指令、160 ms 檢查點及最多 5,000 次 native call；限制 320 個 overlay glyph、8,500 個候選三角形、180,000 個 raster/rect cell tests、96 nodes、4 emitters × 128 particles。init 的 800 ms / 600k 指令 / 8,000 native call 預算只用於建立持久資料。更新慢幀保留完整畫面，最多重試三次後換來源；無可用來源時切換場景。這是防失控的檢查點上限，不是 hard real-time 或安全 sandbox 保證。禁止 io/os/debug/package/coroutine、動態 load 及 catch timeout 的 pcall/xpcall。Lua 只可用 engine API 及受限的 base/math/table。2D 按需配置 glyph buffer，3D 按需配置 grid/Z-buffer；維持原本雙核心更新、immutable snapshot 和 16-row DMA strip，無全屏 RGB565 framebuffer。3D 80×60，每格 3×4 LCD pixels；2D 維持可變大小字元及稜鏡鏡像。
 
-After publishing a release, Update to Latest should report up to date when running that version. To test upgrading from keyed v0.65, publish v0.66 with the same signing key and restart v0.65 . For subsequent releases first `git pull --ff-only` to preserve catalog commits, increment Version.h version/build, commit/push, verify CI and tag. Do NOT publish v0.64 and earlier as selectable versions (no OTA). Catalog retains latest 20 signed releases.
+五個動畫保留原主題並重新製作：Rain、Aquarium（魚、食物、成長、氣泡、植物、傾斜）、Christmas（生長、雪地、禮物、旋轉、金色彗星）、Snow Globe（雪景小屋、雪人、玻璃輪廓、底座、旋轉）、Santa Sleigh（三隻馴鹿、雪橇、禮物、月亮、星空、視差雪山村莊）。HD 版以 v0.74 原有數值、形狀、時序及行為作為基準。聖誕樹 48 段/12 層表面、475 裝飾點、240 雪地點、288 彗星路徑點；水族箱恢復 16–22 秒餵食、非線性膨脹、頭部膠囊碰撞與傾斜物理；雪橇與雪景球恢復細節。共用渲染器的陰影、取樣與隨機序列不會逐幀完全相同；實機視覺驗收尚未做。原作已備份。
 
-## 5. Safety and test limits
+## 測試與發布
 
-- HTTPS via verified SDK CA bundle, no insecure TLS or HTTP firmware transfers. NTP/HTTP/browser time only bootstraps TLS; application-level ECDSA P-256 signature authenticates catalog and SHA-256 binds firmware bytes. Redirects restricted to HTTPS GitHub raw/release asset hosts. HTTP Date cannot authorize installation.
-- Use 8 KiB HTTP RX/TX buffers for GitHub release redirects (log hop and URL length without signed query strings). Stream 4 KiB blocks into inactive app slot; compare exact signed size and SHA-256; validate ESP image via esp_ota_end; only then select boot partition. Transfer failures leave running firmware selected. Only the newest signed catalog entry can be installed, and only when its build exceeds the running build. NVS and partition table not rewritten. No download of merged image/bootloader.
-- This does not yet guarantee automatic recovery from a new firmware that successfully installs but crashes after reboot. ESP-IDF bootloader rollback config, health checks, anti-replay/anti-rollback policy and recovery testing are not implemented; old signed versions remain valid by design. An approximate clock or old cached signed catalog is not proof of freshness. Keep USB access; verify upgrades and rejection of downgrade attempts and interruption during download before gifting. No remote production release until tested. If needed use USB with v0.64 or keyed v0.65 to recover. Do not enable secure boot/eFuse features casually.
-- No changes have been made to the remote repository by this package. Workflow publication, ESP32 build, memory consumption, timeouts, redirect handling and real flash writes require verification. Keep stable power because prior hardware experienced brownouts. No guarantee of actual app size until compiling.
+`docs/LUA_API.md` 提供 API；`docs/VALIDATION.md` 記錄驗收事項。CI 保留 Lua 準備、host regression、簽章目錄 host 交易測試、PICO-D4 編譯及 OTA slot 容量檢查；純動畫更新走獨立工作流程。低 heap 時在 Wi-Fi 連上後、TLS 前暫停並釋放場景，避免無 PSRAM 造成記憶體不足；Wi-Fi 連線失敗仍繼續播放。`release.yml` 已恢復 tag 觸發發布，簽章、安全驗證與分區不變。
 
-See NETWORK_HISTORY.md for previous network troubleshooting and the inner README for earlier engine details.
+版本映射：`build = major * 100 + minor`，minor 為 0–99。例如 0.74 = 74、1.0 = 100、1.1 = 101。新版 OTA 同時接受歷史 0.x 及 1.x 索引。舊版 0.74 只接受 `0.N`，不能直接辨識 1.0 的簽章索引；請先透過 USB 安裝 1.0，再發布 v1.0 tag。若需讓未升級裝置也能無線遷移，須先發布具新版解析器的 0.75 過渡版本並確保所有裝置已安裝。
 
-## v0.67 — ASCII Christmas
+通過實機及容量測試後，再提交及發布。版本仍為 v1.0 / build 100；若已存在 v1.0 release/tag，不得重發同號，另升版後才發布。API 4 新腳本必須先裝此版引擎。不得覆蓋既有簽章索引、金鑰或已發布版本。
 
-Added a sixth animation (`Christmas.cpp`) with a procedural 3D Christmas tree,
-spiral garland, colored ornaments, gold ASCII star, five wrapped gifts, snowfall,
-and continuous camera orbit. Entry starts at an empty scene; tree grows over
-7 seconds and decoration/gift reveal completes around 11 seconds. Orbit period
-is approximately 27 seconds. The finished scene continues rather than resetting.
-Rendering uses the existing 40×30 ASCII cell grid, depth testing and mirrored
-anti-aliased glyph strips. No full framebuffer or new libraries are required.
+## Phase 1 R3
 
-The new scene is appended to the existing animation order. Wi-Fi remains fixed
-at page 2. Settings migrate from cfg4 (or older layouts) to cfg5; legacy Boids
-ID 5 is discarded before the new Christmas ID is appended. Old settings records
-are left intact for downgrade compatibility; changes saved under cfg5 will not
-be visible to older firmware using cfg4. The public signing key in this ZIP is
-still a template: retain your actual `OtaPublicKey.h` when merging this version.
-Do not overwrite existing signed OTA catalogs or publish until tested.
-
-Host-only animation simulation and bounds checks passed; ESP32 compilation,
-actual frame rate, NVS migration on hardware and OTA installation are untested.
-
-## ASCII Snow Globe (local development)
-
-The seventh animation is a miniature Christmas snow globe: snowy chalet, warm
-windows, decorated evergreen, snowman, presents, crescent moon, moving chimney
-smoke and depth-layered swirling snowfall, in a red and gold pedestal. Uses
-60 x 40 ASCII cells and the existing mirrored strip renderer. The scene is
-precomposed at entry, with a compact per-cell depth field for moving flakes.
-New settings schema cfg6 appends scene ID 6 and migrates cfg5, preserving the
-previous order, boot default, credentials, brightness and power mode. Wi-Fi
-remains page 2. Version.h is unchanged; bump it before publishing a new release.
-Host animation test passed; ESP32 compilation and actual visual/FPS tests pending.
-
-
-## Daily OTA schedule test
-
-Run `g++ -std=c++11 scripts/test_ota_schedule.cpp -o ota-test` and execute the resulting program to test the pure scheduler on a host. Full ESP32 compile, slot-size check, radio/TLS memory use with high-resolution animations, power stability and real OTA/reboot still require verification. Preserve your provisioned `OtaPublicKey.h` when applying patches; the source ZIP used for this change contains an empty key template. Current version/build: 0.71/71; publish only after testing.
-
-## Current scene set
-
-Lenia, Terrain and Cross have been removed. Four animations remain: ASCII Rain, ASCII Aquarium V2, ASCII Christmas and ASCII Snow Globe. Wi-Fi Settings stays at position 2. NVS cfg7 migrates surviving scene order and default from older layouts, preserving router credentials and power/brightness. If the previous default was removed, the first remaining scene becomes the default. Earlier scene descriptions above are historical.
-
-## ASCII Santa Sleigh
-
-80 × 60 ASCII flight scene with a 3D Santa, sleigh, three animated reindeer, snow, golden trail, moonlit mountains and a parallax village. Appended as scene ID 4; cfg8 migrates cfg7 order and credentials and keeps Wi-Fi Settings at physical page 2.
-
-## v0.71 — NVS persistence hardening
-
-Router credentials are stored in the fixed `ecube-net/wifi1` record (102 bytes, CRC32), independent of the animation registry. `ecube/cfg8` remains the compatible settings record for display, power, scene order/default and mirrored credentials. Boot reads the independent credential record first; if missing or invalid, it tries cfg8 through cfg1. Scene order validation is independent of credential and display recovery. An intentionally empty SSID is authoritative and does not revive an older network. Recovery does not overwrite legacy blobs with defaults. Before installing a newer signed release, both current records are saved if changed, reopened and verified; OTA is deferred if either verification fails. NVS diagnostics report partition address/size, usage, record sizes, CRC status and recovery source without exposing passwords. No change to streaming download, signed catalog, partition table or update schedule.
-
-Both records are in the same physical NVS partition: this protects against settings layout/validation failures, not erasure of that partition. The exact reason for the v0.70 loss is not yet known. If credentials are already missing, restore them in Web settings. To test preservation by the fixed installer, run v0.71 with saved credentials, then OTA to a newer test build. Disable Erase All Flash for USB flashing. Verify settings after reboot. Host mock-NVS tests and ESP32 hardware tests are distinct; hardware migration is not yet verified.
-  
+See [docs/PHASE1_R3.md](docs/PHASE1_R3.md) for changes, real-device R2 observations, host tests and remaining acceptance checks. Current build ID: `phase1-r3`.

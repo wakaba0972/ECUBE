@@ -1,0 +1,2 @@
+NVS host persistence/migration tests passed
+OTA schedule tests passed (midnight, retry, boot, clock recovery/loss, deferred checks, uptime rollover)

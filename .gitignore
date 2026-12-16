@@ -6,3 +6,4 @@ build/
 *.pem
 *.key
 __pycache__/
+/ECUBE_Engine/src/lua/

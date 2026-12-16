@@ -1,0 +1,45 @@
+name: Publish signed Lua animations
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'animations/*.lua'
+      - 'scripts/publish_animations.py'
+      - '.github/workflows/animations.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ecube-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Prepare Lua and test scripts with C++ host engine
+        run: |
+          python scripts/prepare_lua.py
+          python scripts/test_lua_engine.py
+      - name: Sign independent animation catalog
+        env:
+          SIGNING_KEY: ${{ secrets.ECUBE_OTA_SIGNING_KEY }}
+        run: |
+          set -eu
+          test -n "$SIGNING_KEY"
+          umask 077
+          key="$RUNNER_TEMP/ecube-script-key.pem"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          python scripts/publish_animations.py --source . --key "$key" --commit "$(git rev-parse HEAD)" --output ota/animations.json
+      - name: Publish signed catalog to main
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add ota/animations.json
+          git commit -m 'Publish signed Lua animation catalog'
+          git push origin HEAD:main

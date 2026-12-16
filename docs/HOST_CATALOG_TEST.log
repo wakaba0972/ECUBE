@@ -1,0 +1,18 @@
+Scripts: galaxy downloaded
+Scripts: rain downloaded
+Animations installed (revision 1)
+Scripts: verified revision=1 extras=1
+Scripts: verified revision=1 extras=1
+Scripts: galaxy downloaded
+Scripts: rain reused
+Animations installed (revision 2)
+Scripts: verified revision=2 extras=1
+Scripts: verified revision=2 extras=1
+Scripts: rain reused
+Animations installed (revision 3)
+Scripts: verified revision=3 extras=0
+Scripts: verified revision=2 extras=1
+Actual signed catalog parser, transactional staging, unchanged reuse, addition/removal, rollback rejection, tamper rejection and bank recovery passed (host mock transport/storage)
+Signed animation revision 1: 2 scripts, 96 bytes, commit 956ca8d7cd98c783203a9164676496a7d0fe53f9
+Signed animation revision 2: 2 scripts, 97 bytes, commit c737922af0e997acffbe948bf63f517f6744c194
+Signed animation revision 3: 1 scripts, 44 bytes, commit 5496a472ed6ced09490767765a68aca9fcc924aa

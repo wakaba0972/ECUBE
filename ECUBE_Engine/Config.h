@@ -27,3 +27,17 @@ constexpr uint32_t SETTINGS_AP_ERROR_MS=2000;
 
 constexpr uint32_t SETTINGS_AP_START_MS=3000;
 constexpr uint32_t LOW_HEAT_FRAME_US=41667; // 24 FPS cap
+
+// SD is optional and disabled until physical wiring has been verified.
+// Uses HSPI, not the display's SPI3 bus (LCD has no CS). Set all four pins.
+#define ECUBE_LUA_SD_ENABLED 0
+#if ECUBE_LUA_SD_ENABLED
+#define ECUBE_SD_SCLK -1
+#define ECUBE_SD_MISO -1
+#define ECUBE_SD_MOSI -1
+#define ECUBE_SD_CS -1
+constexpr bool sdPinSafe(int p){return p>=0&&p<=39&&p!=2&&p!=4&&p!=5&&p!=18&&p!=23&&p!=32&&p!=33&&(p<6||p>11);}
+static_assert(sdPinSafe(ECUBE_SD_SCLK)&&sdPinSafe(ECUBE_SD_MISO)&&sdPinSafe(ECUBE_SD_MOSI)&&sdPinSafe(ECUBE_SD_CS),"Configure verified non-LCD/non-IMU/non-flash SD pins");
+static_assert(ECUBE_SD_SCLK<34&&ECUBE_SD_MOSI<34&&ECUBE_SD_CS<34,"SD output pins must be output-capable");
+static_assert(ECUBE_SD_SCLK!=ECUBE_SD_MISO&&ECUBE_SD_SCLK!=ECUBE_SD_MOSI&&ECUBE_SD_SCLK!=ECUBE_SD_CS&&ECUBE_SD_MISO!=ECUBE_SD_MOSI&&ECUBE_SD_MISO!=ECUBE_SD_CS&&ECUBE_SD_MOSI!=ECUBE_SD_CS,"SD pins must be distinct");
+#endif

@@ -8,6 +8,8 @@ class Animation { public:
  virtual ~Animation()=default;
  virtual bool begin()=0;
  virtual void update(float dt)=0;
+ virtual bool frameReady()const{return true;} // true only for a newly completed simulation frame
+ virtual bool healthy()const{return true;} // false requests a safe scene change
  virtual void snapshot()=0; // only called after update and DMA finish
  virtual void renderStrip(uint16_t* out,int y)=0; // immutable snapshot, host RGB565
 };

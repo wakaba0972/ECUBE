@@ -3,6 +3,9 @@
 #include "Version.h"
 #include "NetworkCheck.h"
 #include "Settings.h"
+#include "LuaAnimation.h"
+#include "ScriptCatalog.h"
+#include <SPIFFS.h>
 #include <esp_http_client.h>
 #include <esp_crt_bundle.h>
 #include <esp_ota_ops.h>
@@ -31,9 +34,11 @@ esp_err_t header(esp_http_client_event_t* e){
   if(n>MAX_REDIRECT_URL)h->badLocation=true;else {h->location=e->header_value;if(h->location.length()!=n)h->badLocation=true;}
  }return ESP_OK;
 }
-bool allowed(const String& u){return u.startsWith("https://raw.githubusercontent.com/" ECUBE_GITHUB_REPO "/main/ota/")||u.startsWith("https://github.com/" ECUBE_GITHUB_REPO "/releases/download/")||u.startsWith("https://release-assets.githubusercontent.com/")||u.startsWith("https://objects.githubusercontent.com/");}
+bool allowed(const String& u){
+ const char* prefix="https://raw.githubusercontent.com/" ECUBE_GITHUB_REPO "/";size_t n=strlen(prefix);const char* v=u.c_str();if(!strncmp(v,prefix,n)&&strlen(v+n)>52){const char* h=v+n;bool valid=true;for(int i=0;i<40;i++)if(!((h[i]>='0'&&h[i]<='9')||(h[i]>='a'&&h[i]<='f')))valid=false;if(valid&&!strncmp(h+40,"/animations/",12))return true;}
+ return u.startsWith("https://raw.githubusercontent.com/" ECUBE_GITHUB_REPO "/main/ota/")||u.startsWith("https://github.com/" ECUBE_GITHUB_REPO "/releases/download/")||u.startsWith("https://release-assets.githubusercontent.com/")||u.startsWith("https://objects.githubusercontent.com/");}
 // New verified TLS session at each redirect; never accept arbitrary HTTP or host.
-bool openGet(Http& c,String url,int64_t& length){
+bool openGet(Http& c,String url,int64_t& length,int* response=nullptr){
  for(int r=0;r<4;r++){
   if(url.length()>MAX_REDIRECT_URL||!allowed(url)){Serial.println("OTA GET: rejected URL");return false;}
   c.close();c.location="";c.badLocation=false;
@@ -49,7 +54,7 @@ bool openGet(Http& c,String url,int64_t& length){
   if(rc==ESP_OK)rc=esp_http_client_set_header(c.h,"Cache-Control","no-cache");
   if(rc==ESP_OK)rc=esp_http_client_open(c.h,0);
   if(rc!=ESP_OK){Serial.printf("OTA GET: request/open failed: %s\n",esp_err_to_name(rc));return false;}
-  length=esp_http_client_fetch_headers(c.h);int code=esp_http_client_get_status_code(c.h);
+  length=esp_http_client_fetch_headers(c.h);int code=esp_http_client_get_status_code(c.h);if(response)*response=code;
   Serial.printf("OTA GET: HTTP=%d length=%lld\n",code,(long long)length);
   if(code==200)return length>=0;
   if(code==301||code==302||code==303||code==307||code==308){
@@ -64,7 +69,7 @@ bool hexDecode(const char* s,uint8_t* out,size_t n){if(!s||strlen(s)!=n*2)return
 const char* str(cJSON* x,const char* k){cJSON* v=cJSON_GetObjectItemCaseSensitive(x,k);return cJSON_IsString(v)?v->valuestring:nullptr;}
 bool number(cJSON* x,const char* k,uint32_t& n){cJSON* v=cJSON_GetObjectItemCaseSensitive(x,k);if(!cJSON_IsNumber(v)||!std::isfinite(v->valuedouble)||v->valuedouble<0||v->valuedouble>2147483647||floor(v->valuedouble)!=v->valuedouble)return false;n=(uint32_t)v->valuedouble;return true;}
 bool eq(const char* a,const char* b){return a&&strcmp(a,b)==0;}
-bool versionValid(const char* s,uint32_t build){char expected[24];snprintf(expected,sizeof expected,"0.%lu",(unsigned long)build);return eq(s,expected);}
+bool versionValid(const char* s,uint32_t build){char expected[24];snprintf(expected,sizeof expected,"%lu.%lu",(unsigned long)(build/100),(unsigned long)(build%100));return eq(s,expected);}
 using Json=std::unique_ptr<cJSON,decltype(&cJSON_Delete)>;
 bool verify(const char* payload,const char* signature){
  if(!otaKeyReady()||!payload||!signature)return false;
@@ -141,13 +146,13 @@ static bool installLatest(const FirmwareEntry& e,bool bootDisplay,char* result,s
  esp_err_t end=esp_ota_end(w.handle);w.active=false;if(end!=ESP_OK){Serial.printf("OTA image invalid: %s\n",esp_err_to_name(end));return false;}
  esp_err_t rc=esp_ota_set_boot_partition(target);
  if(rc!=ESP_OK){Serial.printf("OTA boot select: %s\n",esp_err_to_name(rc));return false;}
- progress=100;snprintf(result,cap,"Installed v%s; rebooting",e.version);Serial.println(result);return true;
+ progress=100;if(bootDisplay)otaBootProgress(100);snprintf(result,cap,"Installed v%s; rebooting",e.version);Serial.println(result);return true;
 }
 bool otaUpdateLatest(bool bootDisplay,bool (*prepareInstall)(),bool& installed,char* result,size_t cap){
  installed=false;
  if(!otaRefresh(result,cap))return false;
  const FirmwareEntry latest=entries[0];
- if(latest.build<=ECUBE_BUILD){snprintf(result,cap,latest.build==ECUBE_BUILD?"Firmware up to date (v%s)":"No newer signed release (current v%s)",ECUBE_VERSION);return true;}
+ if(latest.build<=ECUBE_BUILD){Serial.printf("Firmware up to date (v%s)\n",ECUBE_VERSION);bool ok=otaSyncScripts(prepareInstall,result,cap);if(bootDisplay)bootLine(ok?"[ OK ] Animation sync":"[WARN] Animation sync failed",ok?rgb(100,255,150):rgb(255,180,70));return ok;}
  if(!settingsEnsurePersisted()){snprintf(result,cap,"NVS settings verification failed; update deferred");return false;}
  if(prepareInstall&&!prepareInstall()){snprintf(result,cap,"Cannot safely pause animation; update deferred");return false;}
  if(bootDisplay)bootLine("[INFO] Downloading firmware",rgb(100,255,150));
@@ -161,4 +166,66 @@ bool otaBootUpdate(){
  if(installed){bootLine("[ OK ] OTA installed",rgb(100,255,150));delay(500);ESP.restart();}
  bootLine(ok?"[ OK ] Firmware up to date":"[WARN] OTA check failed",ok?rgb(100,255,150):rgb(255,180,70));
  return ok;
+}
+
+// Signed, independent animation distribution. Two SPIFFS banks; the manifest is
+// committed LAST, so a failed download or a power cut never publishes half a set.
+namespace {
+constexpr size_t SCRIPT_INDEX_LIMIT=4096, SCRIPT_TOTAL_LIMIT=40*1024;
+constexpr char SCRIPT_INDEX[]="https://raw.githubusercontent.com/" ECUBE_GITHUB_REPO "/main/ota/animations.json";
+struct ScriptEntry{char id[21];char sha[65];uint32_t size;};
+struct ScriptSet{uint32_t revision=0;char commit[41]={};unsigned count=0;ScriptEntry rows[SCRIPT_MAX_ENTRIES]={};};
+ScriptSet banks[2];int activeBank=-1,previousBank=-1;
+char extraIds[SCRIPT_MAX_EXTRA][21];int extras=0;
+bool safeId(const char* s){if(!s||!strlen(s)||strlen(s)>20)return false;for(;*s;s++)if(!((*s>='a'&&*s<='z')||(*s>='0'&&*s<='9')||*s=='_'))return false;return true;}
+bool builtInId(const char* id){for(int i=0;i<5;i++)if(!strcmp(id,luaSlotNames[i]))return true;return false;}
+int findScript(const ScriptSet& a,const char* id){for(unsigned i=0;i<a.count;i++)if(!strcmp(a.rows[i].id,id))return i;return -1;}
+String bankFile(int b,int index){char p[24];if(index<0)snprintf(p,sizeof p,"/s%d.cat",b);else snprintf(p,sizeof p,"/s%d_%02d.lua",b,index);return String(p);}
+bool readScriptFile(const String& path,size_t max,String& out){File f=SPIFFS.open(path,"r");if(!f)return false;size_t n=f.size();if(!n||n>max)return false;out="";if(!out.reserve(n))return false;char chunk[256];for(size_t used=0;used<n;){size_t got=f.read((uint8_t*)chunk,min(sizeof chunk,n-used));if(!got||memchr(chunk,0,got)||!out.concat(chunk,got))return false;used+=got;}return out.length()==n;}
+bool writeScriptFile(const String& p,const String& s){File f=SPIFFS.open(p,"w");if(!f)return false;size_t n=f.write((const uint8_t*)s.c_str(),s.length());f.flush();f.close();return n==s.length();}
+bool scriptDigest(const String& s,const ScriptEntry& row){uint8_t actual[32],expected[32];return s.length()==row.size&&hexDecode(row.sha,expected,32)&&!mbedtls_sha256((const uint8_t*)s.c_str(),s.length(),actual,0)&&!memcmp(actual,expected,32);}
+bool parseScripts(const String& s,ScriptSet& set){
+ Json e(cJSON_ParseWithOpts(s.c_str(),nullptr,1),cJSON_Delete);if(!e)return false;const char* payload=str(e.get(),"payload"),*sig=str(e.get(),"signature");if(!verify(payload,sig))return false;
+ Json d(cJSON_ParseWithOpts(payload,nullptr,1),cJSON_Delete);if(!d)return false;uint32_t protocol,api;ScriptSet tmp;
+ if(!number(d.get(),"protocol",protocol)||protocol!=1||!number(d.get(),"engine_api",api)||(api<SCRIPT_MIN_CATALOG_API||api>SCRIPT_ENGINE_API)||!eq(str(d.get(),"hardware"),ECUBE_HARDWARE)||!number(d.get(),"revision",tmp.revision)||!tmp.revision)return false;
+ const char* commit=str(d.get(),"commit");uint8_t gitHash[20];if(!hexDecode(commit,gitHash,20))return false;strcpy(tmp.commit,commit);
+ cJSON* list=cJSON_GetObjectItemCaseSensitive(d.get(),"animations");if(!cJSON_IsArray(list))return false;unsigned n=cJSON_GetArraySize(list);if(n>SCRIPT_MAX_ENTRIES)return false;size_t total=0;unsigned extra=0;
+ for(unsigned i=0;i<n;i++){auto* row=cJSON_GetArrayItem(list,i);auto& out=tmp.rows[i];const char* id=str(row,"id"),*sha=str(row,"sha256");uint8_t h[32];if(!safeId(id)||!hexDecode(sha,h,32)||!number(row,"size",out.size)||!out.size||out.size>LUA_SCRIPT_MAX||findScript(tmp,id)>=0)return false;strcpy(out.id,id);strcpy(out.sha,sha);++tmp.count;total+=out.size;if(!builtInId(id))++extra;}
+ if(total>SCRIPT_TOTAL_LIMIT||extra>SCRIPT_MAX_EXTRA)return false;set=tmp;return true;
+}
+bool bankValid(int b,ScriptSet& out){String raw;if(!readScriptFile(bankFile(b,-1),SCRIPT_INDEX_LIMIT,raw)||!parseScripts(raw,out))return false;for(unsigned i=0;i<out.count;i++){String body;if(!readScriptFile(bankFile(b,i),LUA_SCRIPT_MAX,body)||!scriptDigest(body,out.rows[i]))return false;}return true;}
+bool bankRead(int b,const char* id,String& out){if(b<0)return false;int i=findScript(banks[b],id);return i>=0&&readScriptFile(bankFile(b,i),LUA_SCRIPT_MAX,out)&&scriptDigest(out,banks[b].rows[i]);}
+bool fetchScriptText(const String& url,size_t limit,String& out,int& status){Http c;int64_t len=0;if(!openGet(c,url,len,&status)||len>int64_t(limit))return false;out="";if(!out.reserve(len>0?size_t(len):limit))return false;char buf[512];uint32_t start=millis();size_t used=0;while(len<=0||used<size_t(len)){if(millis()-start>45000)return false;size_t want=min(sizeof buf,limit-used);if(len>0)want=min(want,size_t(len)-used);if(!want)return false;int n=esp_http_client_read(c.h,buf,want);if(n<0)return false;if(!n){if(esp_http_client_is_complete_data_received(c.h))break;return false;}if(memchr(buf,0,n)||!out.concat(buf,n))return false;used+=n;}return used>0&&(len<=0||used==size_t(len))&&esp_http_client_is_complete_data_received(c.h);}
+struct ScriptFsGuard {~ScriptFsGuard(){luaStorageRelease();}};
+}
+void scriptCatalogLoad(){
+ activeBank=previousBank=-1;extras=0;banks[0]=ScriptSet{};banks[1]=ScriptSet{};
+ if(!luaStorageBegin())return;ScriptFsGuard guard;
+ bool a=bankValid(0,banks[0]),b=bankValid(1,banks[1]);if(a&&b){activeBank=banks[1].revision>banks[0].revision?1:0;previousBank=1-activeBank;}else if(a)activeBank=0;else if(b)activeBank=1;
+ if(activeBank>=0){for(unsigned i=0;i<banks[activeBank].count;i++){const char* id=banks[activeBank].rows[i].id;if(!builtInId(id)&&extras<SCRIPT_MAX_EXTRA)strcpy(extraIds[extras++],id);}Serial.printf("Scripts: verified revision=%lu extras=%d\n",(unsigned long)banks[activeBank].revision,extras);}
+}
+int scriptExtraCount(){return extras;}
+const char* scriptExtraId(int i){return i>=0&&i<extras?extraIds[i]:nullptr;}
+uint32_t scriptCatalogRevision(){return activeBank>=0?banks[activeBank].revision:0;}
+bool scriptBuiltinVisible(int slot){return slot>=0&&slot<5&&(activeBank<0||findScript(banks[activeBank],luaSlotNames[slot])>=0);}
+bool scriptRemoteRead(const char* id,bool previous,String& out){if(!safeId(id)||activeBank<0||findScript(banks[activeBank],id)<0||!luaStorageBegin())return false;return bankRead(previous?previousBank:activeBank,id,out);}
+bool otaSyncScripts(bool (*prepare)(),char* result,size_t cap){
+ String raw;int status=0;snprintf(result,cap,"Animation sync failed; previous scripts retained");
+ if(!fetchScriptText(SCRIPT_INDEX,SCRIPT_INDEX_LIMIT,raw,status)){if(status==404&&!scriptCatalogRevision()){snprintf(result,cap,"No signed animation catalog published yet");return true;}return false;}
+ ScriptSet next;if(!parseScripts(raw,next))return false;uint32_t installed=scriptCatalogRevision();if(next.revision<installed){snprintf(result,cap,"Animation catalog rollback rejected");return false;}if(next.revision==installed){snprintf(result,cap,"Animations up to date (revision %lu)",(unsigned long)installed);return true;}
+ // All writes and Lua validation take place after the active scene is released.
+ if(prepare&&!prepare())return false;if(!luaStorageBegin()){snprintf(result,cap,"Script storage unavailable; initialize via Lua page");return false;}ScriptFsGuard guard;
+ int target=activeBank==0?1:0;String manifest=bankFile(target,-1),temp=manifest+".tmp";
+ if(SPIFFS.exists(manifest)&&!SPIFFS.remove(manifest))return false;
+ SPIFFS.remove(temp);for(int i=0;i<SCRIPT_MAX_ENTRIES;i++){String p=bankFile(target,i);if(SPIFFS.exists(p)&&!SPIFFS.remove(p))return false;}
+ for(unsigned i=0;i<next.count;i++){
+  const auto& row=next.rows[i];String body;bool copied=bankRead(activeBank,row.id,body)&&scriptDigest(body,row);
+  if(!copied){String url="https://raw.githubusercontent.com/" ECUBE_GITHUB_REPO "/";url+=next.commit;url+="/animations/";url+=row.id;url+=".lua";if(!fetchScriptText(url,LUA_SCRIPT_MAX,body,status)||!scriptDigest(body,row))return false;}
+  if(!luaValidateSource(body)){Serial.printf("Scripts: validation failed for %s\n",row.id);return false;}
+  String p=bankFile(target,i);if(!writeScriptFile(p,body))return false;body="";if(!readScriptFile(p,LUA_SCRIPT_MAX,body)||!scriptDigest(body,row))return false;
+  Serial.printf("Scripts: %s %s\n",row.id,copied?"reused":"downloaded");
+ }
+ if(!writeScriptFile(temp,raw))return false;String check;if(!readScriptFile(temp,SCRIPT_INDEX_LIMIT,check)||check!=raw||!SPIFFS.rename(temp,manifest))return false;
+ // Publication is a manifest-last transaction. Main loop reloads after task exits.
+ snprintf(result,cap,"Animations installed (revision %lu)",(unsigned long)next.revision);Serial.println(result);return true;
 }
