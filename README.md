@@ -169,3 +169,6 @@ The health trial requires 10 seconds from the first completed frame and 60 frame
 
 ## v0.83 — Gift Dog
 Replaces Gift Cat in the same menu slot with a floppy-eared puppy, red collar, gold tag, wagging tail and hearts. New permanent ID `gift_dog`; removed `gift_cat` OTA targets fall back to the menu. cfg9 remains unchanged.
+
+## v0.84 — Border Collie
+Gift Dog retains its stable ID. Lid clears before puppy rises, then puppy hops forward above the rim and lands in front. Black-and-white coat, chest ruff, separate legs, feathered white-tipped tail and red collar.

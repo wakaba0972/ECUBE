@@ -11,7 +11,7 @@ const char* const art[7][14]={
  {"       y        ","      yyy       ","       y        ","      gGg       ","     gGgGg      ","    gGrGgGg     ","     gGgGg      ","   gGgGyGgGg    ","  gGgGgGgGrGg   ","    gGgGgGg     "," gGgGrGgGgGgGg  ","gGgGgGgGyGgGgGg ","    ryyttbb     ","    rrrttbbb    "},
  {"     bbbbb      ","   bb     bb    ","  b   w     b   "," b       w   b  "," b  w   rr   b  ","b      rrrr   b ","b  g  rrrrrr  b ","b ggg  tyt  w b ","b  g   ttt    b "," bwwwwwwwwwwwb  ","  bwwwwwwwwwb   ","   bbbbbbbbb    ","   ttttttttt    ","  ttttttttttt   "},
  {" w         y    ","          yyy   ","    w      y    ","  rr        t t "," rrrr       ttt ","  ww       tttt ","  kr  rr  ttttt "," rrrrrrry  t t  ","rrrrrrrrrytt t  "," rrrrrrrr       ","  y    y        "," yyyyyyyyy      ","    w        w  "," w              "},
- {"                ","    tttttttt    ","  tttwwwwttttt  "," ttttwwwwtttttt "," tttwkkwwkkwttt "," tttwwwwwwwwttt ","  ttwwwkkwwwtt  ","   wwwwwrwww    ","    rrrrrrrr    ","     ttyytt     ","  rrrryyrrrrrr  ","  yyyyyyyyyyyy  ","  rrrryyrrrrrr  ","  rrrryyrrrrrr  "},
+ {"                ","   kk      kk   ","   kkk ww kkk   ","  kkkk ww kkkk  ","  kkkwwwwwwkkk  ","  kkwkwwwwkwkk  ","   kwwwwwwwwk   ","    wwwkkwww    ","     wwwrww     ","    rrrrrrrr    ","    kwwyywwk    ","   kkwwwwwwkk   ","   kww ww wwk   ","                "},
  {"                ","    cccccccc    ","  cc        cc  "," c            c ","c   bbbbbbbb   c", "   bb      bb   ","  b          b  ","      cccc      ","     c    c     ","                ","       ww       ","       ww       ","                ","                "}
 };
 const char* const shortNames[]={"RAIN","AQUARIUM","TREE","GLOBE","SLEIGH","GIFT DOG","WIFI"};

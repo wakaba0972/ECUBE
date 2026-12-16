@@ -17,12 +17,12 @@ class GiftDog final:public Animation{
  uint16_t depth[NX*NY]{};
  uint8_t glyphMask[94][CW*CH]{};
 
- V sphere[5][9];
+ V sphere[7][13];
  float age=0,ca=1,sa=0,bob=0;
  P projected(V p)const{
   float x=ca*p.x-sa*p.z,z=sa*p.x+ca*p.z;
   float d=12.f+z, y=p.y+bob;
-  return {40.f+105.f*x/d,32.f-87.f*(y+.15f*z)/d,32768.f/d};
+  return {40.f+91.f*x/d,30.f-76.f*(y+.15f*z)/d,32768.f/d};
  }
  void write(int x,int y,float q,char ch,uint16_t color){if(x<0||x>=NX||y<0||y>=NY||q<=0||q>65535)return;int i=y*NX+x;uint16_t d=uint16_t(q);if(d<=depth[i])return;depth[i]=d;live[i]={color,uint8_t(ch)};}
  void put(V v,char c,uint16_t col){P p=projected(v);if(p.x>=0&&p.x<NX&&p.y>=0&&p.y<NY)write(int(p.x),int(p.y),p.q,c,col);}
@@ -60,14 +60,14 @@ class GiftDog final:public Animation{
  }
  void line3(V a,V b,uint16_t col,char ch){P p=projected(a),q=projected(b);int steps=int(ceilf(fmaxf(fabsf(q.x-p.x),fabsf(q.y-p.y))))+1;for(int i=0;i<=steps;++i){float t=float(i)/steps;float x=p.x+(q.x-p.x)*t,y=p.y+(q.y-p.y)*t;if(x>=0&&x<NX&&y>=0&&y<NY)write(int(x),int(y),p.q+(q.q-p.q)*t+6,ch,col);}}
  void ball(V c,V r,uint16_t col,char ch='#',float tilt=0){
-   P mesh[5][9];float co=cosf(tilt),si=sinf(tilt);
-   for(int i=0;i<5;++i)for(int j=0;j<9;++j){V u=sphere[i][j];float x=u.x*r.x,y=u.y*r.y;mesh[i][j]=projected({c.x+x*co-y*si,c.y+x*si+y*co,c.z+u.z*r.z});}
-   for(int i=0;i<4;++i)for(int j=0;j<8;++j){V n=sphere[i][j],m=sphere[i+1][j+1];float l=.58f+.42f*fmaxf(0.f,(-.35f*(n.x+m.x)+.72f*(n.y+m.y)-.60f*(n.z+m.z))*.5f);quad(mesh[i][j],mesh[i][j+1],mesh[i+1][j+1],mesh[i+1][j],ch,shade(col,l));}
+   P mesh[7][13];float co=cosf(tilt),si=sinf(tilt);
+   for(int i=0;i<7;++i)for(int j=0;j<13;++j){V u=sphere[i][j];float x=u.x*r.x,y=u.y*r.y;mesh[i][j]=projected({c.x+x*co-y*si,c.y+x*si+y*co,c.z+u.z*r.z});}
+   for(int i=0;i<6;++i)for(int j=0;j<12;++j){V n=sphere[i][j],m=sphere[i+1][j+1];float l=.58f+.42f*fmaxf(0.f,(-.35f*(n.x+m.x)+.72f*(n.y+m.y)-.60f*(n.z+m.z))*.5f);quad(mesh[i][j],mesh[i][j+1],mesh[i+1][j+1],mesh[i+1][j],ch,shade(col,l));}
  }
  void box(V c,V r,uint16_t col){V p[8];for(int i=0;i<8;++i)p[i]={c.x+((i&1)?r.x:-r.x),c.y+((i&2)?r.y:-r.y),c.z+((i&4)?r.z:-r.z)};constexpr int f[6][4]={{0,1,3,2},{4,6,7,5},{0,4,5,1},{2,3,7,6},{0,2,6,4},{1,5,7,3}};for(auto& a:f)face(p[a[0]],p[a[1]],p[a[2]],p[a[3]],col,'x');}
  void lid(float t){
-   float x=2.4f*t,y=-.45f+3.8f*t-2.5f*t*t,z=.65f*t;
-   float angle=1.5f*t;float co=cosf(angle),si=sinf(angle);
+   float x=4.5f*t,y=-.45f+5.2f*t-7.0f*t*t,z=1.1f*t;
+   float angle=1.15f*t;float co=cosf(angle),si=sinf(angle);
    V p[8];for(int i=0;i<8;++i){float xx=(i&1)?1.85f:-1.85f,yy=(i&2)?.18f:-.18f;p[i]={x+xx*co-yy*si,y+xx*si+yy*co,z+((i&4)?1.5f:-1.5f)};}
    constexpr int f[6][4]={{0,1,3,2},{4,6,7,5},{0,4,5,1},{2,3,7,6},{0,2,6,4},{1,5,7,3}};
    for(auto& q:f)face(p[q[0]],p[q[1]],p[q[2]],p[q[3]],rgb(230,65,105),'#');
@@ -83,51 +83,60 @@ class GiftDog final:public Animation{
    face({-1.7f,-2.2f,-1.35f},{1.7f,-2.2f,-1.35f},{1.7f,-2.2f,1.35f},{-1.7f,-2.2f,1.35f},red);lid(t);
  }
  void dog(float rise,float t){
-   float y=-1.35f+2.65f*rise+.07f*sinf(t*3),z=-.15f-.32f*rise;
-   float sway=.14f*sinf(t*2.1f),tilt=.14f*sinf(t*1.8f);
-   const uint16_t fur=rgb(246,192,132),cream=rgb(255,239,212),ear=rgb(153,87,48),pink=rgb(255,116,153),dark=rgb(42,25,28),collar=rgb(232,42,76),gold=rgb(255,219,80);
-   ball({sway,y-1.16f,z+.2f},{.87f,1.03f,.70f},fur,'#');
-   ball({sway,y-1.15f,z-.37f},{.57f,.66f,.23f},cream,'+');
-   // Round puppy head and two long, floppy ears.
-   ball({sway,y+.12f,z},{1.15f,.90f,.83f},fur,'#',tilt);
+   // Three phases: vertical clearance, hop forward above rim, land in front.
+   float u=fminf(1.f,fmaxf(0.f,(t-.95f)/.65f));u=u*u*(3-2*u);
+   float land=fminf(1.f,fmaxf(0.f,(t-1.60f)/.65f));land=land*land*(3-2*land);
+   float y=-1.65f+3.85f*rise-2.10f*land+.04f*land*sinf(t*3),z=.15f-3.65f*u;
+   float sway=.07f*land*sinf(t*2.1f),tilt=.10f*land*sinf(t*1.8f);
+   const uint16_t fur=rgb(78,85,101),cream=rgb(250,249,240),ear=rgb(58,64,78),pink=rgb(255,125,158),dark=rgb(8,12,18),collar=rgb(240,45,75),gold=rgb(255,219,80);
+   // Seated collie: separate haunches, shoulders, chest ruff and long front legs.
+   ball({sway,y-1.12f,z+.35f},{.81f,.91f,.81f},fur,'#');
    for(int sign=-1;sign<=1;sign+=2){
-     float flop=.13f*sinf(t*4.f+sign);
-     ball({sway+sign*1.02f,y+.04f,z-.12f},{.35f,.79f,.38f},ear,'#',sign*(.31f+flop));
-     ball({sway+sign*1.12f,y-.40f,z-.26f},{.28f,.40f,.30f},ear,'#',sign*.18f);
-     float blink=fmodf(t+1.3f,3.7f);float eyeH=blink<.20f?.035f:.23f;
-     ball({sway+sign*.44f,y+.30f,z-.76f},{.20f,eyeH,.13f},dark,'@');
-     if(eyeH>.1f)put({sway+sign*.44f-.04f,y+.38f,z-.90f},'*',cream);
-     ball({sway+sign*.24f,y-.19f,z-.80f},{.37f,.29f,.30f},cream,'+');
-     float lift=sign>0?.42f*fmaxf(0.f,sinf(t*4)):0;
-     ball({sway+sign*.65f,y-1.16f+lift,z-.78f},{.34f,.37f,.30f},cream,'#');
-     for(int j=-1;j<=1;++j)ball({sway+sign*.65f+j*.13f,y-1.25f+lift,z-1.03f},{.07f,.08f,.05f},pink,'o');
+     ball({sway+sign*.65f,y-1.52f,z+.42f},{.40f,.55f,.57f},fur,'#');
+     ball({sway+sign*.66f,y-1.91f,z+.02f},{.34f,.20f,.42f},cream,'+');
+     ball({sway+sign*.42f,y-.97f,z-.20f},{.32f,.56f,.35f},fur,'#');
+     float lift=sign>0?.42f*land*fmaxf(0.f,sinf(t*3.3f)):0;
+     ball({sway+sign*.43f,y-1.50f+lift,z-.47f},{.24f,.58f,.24f},cream,'+');
+     ball({sway+sign*.43f,y-1.96f+lift,z-.66f},{.32f,.20f,.36f},cream,'#');
+     for(int j=-1;j<=1;++j)line3({sway+sign*.43f+j*.12f,y-1.96f+lift,z-.99f},{sway+sign*.43f+j*.12f,y-2.05f+lift,z-.94f},fur,'.');
    }
-   // Short muzzle, large dark nose and a little tongue when panting.
-   ball({sway,y-.07f,z-1.12f},{.24f,.15f,.13f},dark,'@');
-   line3({sway,y-.17f,z-1.12f},{sway,y-.33f,z-1.11f},dark,'|');
-   for(int sign=-1;sign<=1;sign+=2)line3({sway,y-.33f,z-1.10f},{sway+sign*.25f,y-.26f,z-1.06f},dark,'_');
-   ball({sway,y-.39f-.05f*sinf(t*5),z-1.09f},{.16f,.19f,.10f},pink,'U');
-   // A red collar wraps the neck; the gold round tag hangs at the front.
+   ball({sway,y-1.03f,z-.40f},{.57f,.69f,.36f},cream,'+');
+   for(int j=-2;j<=2;++j){float x=j*.18f;ball({sway+x,y-.98f-.09f*(2-abs(j)),z-.64f},{.15f,.36f,.15f},cream,'/');}
+   // Black-and-white head, tapered semi-pricked ears and central white blaze.
+   ball({sway,y+.12f,z},{1.08f,.82f,.77f},fur,'#',tilt);
+   for(int sign=-1;sign<=1;sign+=2){
+     float x=sway+sign*.79f;
+     ball({x,y+.70f,z+.04f},{.30f,.50f,.27f},ear,'#',-sign*.32f);
+     ball({x+sign*.16f,y+.94f,z-.06f},{.20f,.24f,.23f},ear,'#',sign*.54f);
+     ball({x,y+.72f,z-.22f},{.13f,.25f,.065f},rgb(155,104,120),'+',-sign*.32f);
+     float blink=fmodf(t+1.3f,3.7f),eyeH=blink<.17f?.035f:.19f;
+     ball({sway+sign*.47f,y+.29f,z-.66f},{.23f,eyeH,.15f},dark,'@');
+     if(eyeH>.1f)put({sway+sign*.47f-.04f,y+.35f,z-.82f},'*',cream);
+     ball({sway+sign*.27f,y-.18f,z-.70f},{.43f,.30f,.40f},cream,'+');
+   }
+   ball({sway,y+.44f,z-.61f},{.19f,.43f,.17f},cream,'+');
+   ball({sway,y+.02f,z-.77f},{.30f,.28f,.22f},cream,'+');
+   ball({sway,y-.06f,z-1.12f},{.24f,.15f,.13f},dark,'@');
+   line3({sway,y-.17f,z-1.12f},{sway,y-.30f,z-1.13f},dark,'|');
+   for(int sign=-1;sign<=1;sign+=2)line3({sway,y-.30f,z-1.13f},{sway+sign*.30f,y-.24f,z-1.08f},dark,'_');
+   ball({sway,y-.36f-.04f*sinf(t*5),z-1.13f},{.15f,.18f,.10f},pink,'U');
    for(int i=0;i<24;++i){float a=i*TAU/24,b=(i+1)*TAU/24;
-     face({sway+.76f*cosf(a),y-.68f,z+.68f*sinf(a)},
-          {sway+.76f*cosf(b),y-.68f,z+.68f*sinf(b)},
-          {sway+.78f*cosf(b),y-.94f,z+.70f*sinf(b)},
-          {sway+.78f*cosf(a),y-.94f,z+.70f*sinf(a)},collar,'=');}
-   ball({sway,y-.96f,z-.81f},{.20f,.23f,.09f},gold,'o');
-   // Short raised tail wags side to side behind the puppy.
-   for(int i=1;i<=8;++i){float u=i/8.f;V next={sway+.55f+(.55f+.40f*sinf(t*8))*u,y-1.44f+1.04f*u,z+.48f+.70f*u};ball(next,{.19f-.07f*u,.20f-.06f*u,.19f-.07f*u},fur,'#');}
+     face({sway+.73f*cosf(a),y-.56f,z+.66f*sinf(a)}, {sway+.73f*cosf(b),y-.56f,z+.66f*sinf(b)}, {sway+.77f*cosf(b),y-.81f,z+.75f*sinf(b)}, {sway+.77f*cosf(a),y-.81f,z+.75f*sinf(a)},collar,'=');}
+   ball({sway,y-.86f,z-.87f},{.19f,.22f,.09f},gold,'o');
+   // Long feathered tail; unmistakable white collie tip.
+   for(int i=0;i<=9;++i){float v=i/9.f;V next={sway+.52f+(1.12f+.38f*sinf(t*7))*v,y-1.45f+.83f*v,z+.78f+.48f*sinf(v*2)};ball(next,{.24f-.09f*v,.24f-.09f*v,.23f-.08f*v},v>.68f?cream:fur,'#');}
 
  }
  void raster(){
    memset(live,0,sizeof live);memset(depth,0,sizeof depth);
-   float t=age;float rise=fminf(1.f,fmaxf(0.f,(t-3.0f)/.85f));rise=rise*rise*(3-2*rise);
-   float open=fminf(1.f,fmaxf(0.f,(t-3.0f)/.72f));
+   float t=age;float rise=fminf(1.f,fmaxf(0.f,(t-3.60f)/.35f));rise=rise*rise*(3-2*rise);
+   float open=fminf(1.f,fmaxf(0.f,(t-3.0f)/.60f));
    float angle=(.42f*(1-rise)+.10f*rise)*sinf(t*1.3f)+.24f*(1-rise);ca=cosf(angle);sa=sinf(angle);bob=t>1.4f&&t<3.f?.12f*sinf(t*27):0;
    for(int i=0;i<75;++i)write(hash(i+13)%NX,hash(i+231)%NY,10,i%9==0?'*':'.',rgb(75,95,125));
    for(int x=0;x<NX;++x)for(int y=49;y<NY;++y)if((x+y*3)%7==0)write(x,y,20,'.',rgb(64,55,85));
-   gift(open);if(t>=3)dog(rise,t-3);
+   gift(open);if(t>=3.60f)dog(rise,t-3);
    if(t>3&&t<5){float u=(t-3)/2;for(int i=0;i<40;++i){float a=unit(i+42)*TAU;put({cosf(a)*u*4, .1f+u*(3+unit(i)*2)-4*u*u,sinf(a)*u*3},i%3?'*':'+',rgb(255,202,100));}}
-   if(t>4.4f){for(int i=0;i<4;++i){float u=wrap((t-4.4f)*.45f+i*.25f,1.f);int x=12+(i%2)*55+int(3*sinf(u*5+i)),y=37-int(u*27);uint16_t c=rgb(255,100+int(85*(1-u)),160);write(x-1,y,6000,'o',c);write(x+1,y,6000,'o',c);write(x,y+1,6000,'v',c);} }
+   if(t>5.3f){for(int i=0;i<4;++i){float u=wrap((t-5.3f)*.45f+i*.25f,1.f);int x=12+(i%2)*55+int(3*sinf(u*5+i)),y=37-int(u*27);uint16_t c=rgb(255,100+int(85*(1-u)),160);write(x-1,y,6000,'o',c);write(x+1,y,6000,'o',c);write(x,y+1,6000,'v',c);} }
    // fade to black before restarting, avoiding a hard cut.
    float fade=fminf(1.f,fminf(t/.45f,(15-t)/.6f));if(fade<1)for(auto& c:live)c.color=shade(c.color,fmaxf(0.f,fade));
  }
@@ -147,7 +156,7 @@ class GiftDog final:public Animation{
        glyphMask[c-33][y*CW+x]=uint8_t((sum+17)/35);
      }
    }
-   for(int i=0;i<5;++i)for(int j=0;j<9;++j){float a=-TAU*.25f+TAU*.5f*i/4.f,b=TAU*j/8.f;sphere[i][j]={cosf(a)*cosf(b),sinf(a),cosf(a)*sinf(b)};}
+   for(int i=0;i<7;++i)for(int j=0;j<13;++j){float a=-TAU*.25f+TAU*.5f*i/6.f,b=TAU*j/12.f;sphere[i][j]={cosf(a)*cosf(b),sinf(a),cosf(a)*sinf(b)};}
 
    raster();return true;
  }
