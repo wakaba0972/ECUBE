@@ -1,6 +1,6 @@
 #pragma once
 #include "Animation.h"
-constexpr int SCENE_COUNT=6, SETTINGS_SCENE=SCENE_COUNT;
+constexpr int SCENE_COUNT=7, SETTINGS_SCENE=SCENE_COUNT;
 extern const char* const sceneNames[SCENE_COUNT];
 bool settingsLoad();
 int settingsFirstApp();

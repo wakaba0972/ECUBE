@@ -52,7 +52,7 @@ void moveMenu(int delta){indexNow=settingsNext(indexNow,delta);cover.choose(inde
 void restoreScreen(int scene){if(scene>=COUNT)openMenu(scene-COUNT);else selectAnimation(scene);}
 Gesture::Event input(){
  float pitch=0,roll=0;bool valid=aquariumIMUPoll(pitch,roll);
- auto event=gestures.poll(menuOpen,valid,pitch,roll,aquariumIMUYawRate(),millis(),!menuOpen&&active&&registry[indexNow].factory==makeGiftDog);
+ auto event=gestures.poll(menuOpen,valid,pitch,roll,aquariumIMUYawRate(),millis(),!menuOpen&&active&&registry[indexNow].factory==makeGiftDog,!menuOpen&&active&&registry[indexNow].factory==makeSnowman);
  while(Serial.available()){
   int c=Serial.read();if(c=='n'||c=='N')event=Gesture::Right;else if(c=='p'||c=='P')event=Gesture::Left;
   else if(c=='e'||c=='E')event=Gesture::Enter;else if(c=='m'||c=='M')event=Gesture::Exit;
@@ -62,7 +62,7 @@ Gesture::Event input(){
 }
 void setup(){
   Serial.begin(115200);delay(300);
-  Serial.println("Engine build: 0.89-collie-petting-hand");
+  Serial.println("Engine build: 0.90-snowman");
   Serial.printf("BOOT reset reason=%d (brownout=%d panic=%d task_wdt=%d)\n", int(esp_reset_reason()), int(ESP_RST_BROWNOUT), int(ESP_RST_PANIC), int(ESP_RST_TASK_WDT));
   Serial.flush();
   otaSafetyBoot();
@@ -134,6 +134,7 @@ void loop(){
  if(settingsNavigationLocked()||otaSafetyTrial()){gestures.reset();event=Gesture::None;}
  if(event!=Gesture::None){
   if(menuOpen){if(event==Gesture::Left||event==Gesture::Right)moveMenu(event==Gesture::Right?1:-1);else if(event==Gesture::Enter){animateCover(true);selectAnimation(indexNow);}}
+  else if(active&&(event==Gesture::SnowLeft||event==Gesture::SnowRight||event==Gesture::SnowBack)){active->tilt(event==Gesture::SnowLeft?-1:event==Gesture::SnowRight?1:0);}
   else if(event==Gesture::Pet&&active){active->pet();}
   else if(event==Gesture::Exit){openMenu(indexNow);animateCover(false);}
   else if(event==Gesture::Left||event==Gesture::Right){ // Serial navigation convenience; app tilt itself never switches.

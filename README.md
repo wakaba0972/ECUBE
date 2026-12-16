@@ -177,3 +177,6 @@ Gift Dog retains its stable ID. Lid clears before puppy rises, then puppy hops f
 Continuous seated adult-proportioned collie, relaxed eyes, smile, collar, wagging tail and floating hearts. No gift-box sequence. Stable gift_dog ID retained.
 
 **v0.86:** Web animation ordering is removed; Cover Flow and autoplay use the built-in order (Settings remains second in Cover Flow). Legacy cfg9 order fields remain stored for OTA health checks and rollback compatibility but do not control navigation. Automatic rotation remains configurable.
+
+
+**v0.90 — ASCII Snowman:** permanent ID `snowman`, seven animations plus WiFi Settings. Left/right 16° or back 25° for 400 ms triggers directional head rolling once per neutral rearm. Forward 25°/400 ms exits normally. Head rolls for 2.2 s, stays absent for 5 s, then regrows during a 4.2 s snowstorm (full size after 3.4 s of growth); extra tilt events while recovering are ignored. Native 80×60 ASCII mesh renderer and double-buffered character snapshots. `cfg10` migrates `cfg9` by appending Snowman and retains old keys. Preserve the signed OTA catalog/public key. Hardware visual and performance checks remain required.

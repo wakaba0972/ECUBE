@@ -7,12 +7,13 @@ inline uint16_t rgb(int r,int g,int b){return ((r&248)<<8)|((g&252)<<3)|(b>>3);}
 class Animation { public:
  virtual ~Animation()=default;
  virtual bool begin()=0;
+ virtual void tilt(int /*direction*/) {} // main loop: -1 left, 0 back, +1 right
  virtual void pet() {} // main loop, before worker starts
  virtual void update(float dt)=0;
  virtual void snapshot()=0; // only called after update and DMA finish
  virtual void renderStrip(uint16_t* out,int y)=0; // immutable snapshot, host RGB565
 };
-Animation* makeRain(); Animation* makeAquarium(); Animation* makeChristmas(); Animation* makeSnowGlobe(); Animation* makeSantaSleigh(); Animation* makeGiftDog();
+Animation* makeRain(); Animation* makeAquarium(); Animation* makeChristmas(); Animation* makeSnowGlobe(); Animation* makeSantaSleigh(); Animation* makeGiftDog(); Animation* makeSnowman();
 
 void aquariumIMUBegin(); // once at boot
 

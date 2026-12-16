@@ -11,7 +11,7 @@ header=r'''#include <cassert>
 #include <vector>
 #include <string>
 using std::size_t;
-constexpr int SCENE_COUNT=6, SETTINGS_SCENE=6;
+constexpr int SCENE_COUNT=7, SETTINGS_SCENE=7;
 struct Log {template<class... A> void printf(const char*,A...){} void println(const char*){}} Serial;
 size_t strlcpy(char* dst,const char* src,size_t n){size_t len=strlen(src);if(n){size_t copy=len<n?len:n-1;memcpy(dst,src,copy);dst[copy]=0;}return len;}
 using Blob=std::vector<uint8_t>;
@@ -43,14 +43,15 @@ int main(){
 
  uint8_t obsolete=2;put("ecube","lastapp1",obsolete);int oldWrites=writes;settingsLoad();assert(writes==oldWrites);assert(store["ecube"]["lastapp1"][0]==obsolete);reset();
  Config c{};strcpy(c.ssid,"TestNet");strcpy(c.pass,"testpassword");c.brightness=42;c.lowHeat=1;c.first=3;c.order[0]=3;c.order[3]=0;
- put("ecube","cfg9",c);assert(settingsLoad());checkWifi("TestNet","testpassword");assert(cfg.first==3&&cfg.brightness==42&&cfg.lowHeat==1&&cfg.order[0]==3);
+ put("ecube","cfg10",c);assert(settingsLoad());checkWifi("TestNet","testpassword");assert(cfg.first==3&&cfg.brightness==42&&cfg.lowHeat==1&&cfg.order[0]==3);
  assert(store[WIFI_NS][WIFI_KEY].size()==102);int before=writes;assert(settingsEnsurePersisted());assert(writes==before);cfg=Config{};assert(settingsLoad());assert(cfg.brightness==42&&cfg.first==3);checkWifi("TestNet","testpassword");assert(writes==before);assert(settingsTrialHealthy());
- uint16_t minutes=3600;assert(persistVerified("ecube","cycle1",minutes));assert(settingsLoad());assert(settingsAutoplayMinutes()==3600);assert(settingsAutoplayNext(3)==4);assert(settingsFirstApp()==0);assert(settingsNext(0,1)==6);assert(settingsNext(6,1)==1);assert(settingsNext(0,-1)==5);assert(settingsTrialHealthy());
+ uint16_t minutes=3600;assert(persistVerified("ecube","cycle1",minutes));assert(settingsLoad());assert(settingsAutoplayMinutes()==3600);assert(settingsAutoplayNext(3)==4);assert(settingsFirstApp()==0);assert(settingsNext(0,1)==7);assert(settingsNext(7,1)==1);assert(settingsNext(0,-1)==6);assert(settingsTrialHealthy());
  minutes=3601;put("ecube","cycle1",minutes);assert(settingsLoad());assert(settingsAutoplayMinutes()==0);
  // Simulated damaged scene order still preserves Wi-Fi and brightness.
- reset();c.order[0]=1;c.order[1]=1;put("ecube","cfg9",c);assert(settingsLoad());checkWifi("TestNet","testpassword");assert(cfg.brightness==42&&cfg.first==0);assert(valid(cfg));
+ reset();c.order[0]=1;c.order[1]=1;put("ecube","cfg10",c);assert(settingsLoad());checkWifi("TestNet","testpassword");assert(cfg.brightness==42&&cfg.first==0);assert(valid(cfg));
  // Stable Wi-Fi survives missing/corrupt animation blob.
- store["ecube"].erase("cfg9");cfg=Config{};assert(settingsLoad());checkWifi("TestNet","testpassword");
+ store["ecube"].erase("cfg10");cfg=Config{};assert(settingsLoad());checkWifi("TestNet","testpassword");
+ reset();ConfigV9 v9{};for(int i=0;i<6;++i)v9.order[i]=i;v9.first=0;v9.mask=63;v9.brightness=57;strcpy(v9.ssid,"V9Net");strcpy(v9.pass,"password");put("ecube","cfg9",v9);assert(settingsLoad());assert(cfg.order[6]==6&&cfg.brightness==57);assert(settingsTrialHealthy());assert(settingsEnsurePersisted());assert(store["ecube"]["cfg9"].size()==108);assert(settingsTrialHealthy());
  // Upgrade from five-animation cfg8 without writing during the OTA trial.
  reset();ConfigV8 v8{};for(int i=0;i<5;++i)v8.order[i]=4-i;v8.first=4;v8.mask=31;v8.brightness=42;v8.lowHeat=1;strcpy(v8.ssid,"OldNet");strcpy(v8.pass,"oldpassword");put("ecube","cfg8",v8);assert(settingsLoad());assert(cfg.order[0]==4&&cfg.order[5]==5&&cfg.brightness==42);assert(settingsTrialHealthy());assert(settingsEnsurePersisted());assert(store["ecube"]["cfg8"].size()==107);assert(settingsTrialHealthy());
  // Legacy cfg7 migration and future independent record.

@@ -13,7 +13,7 @@ mock=r'''
 #include <cstring>
 #include <cstdio>
 #include <vector>
-constexpr int SETTINGS_SCENE=6;
+constexpr int SETTINGS_SCENE=7;
 int settingsFirstApp(){return 1;}
 unsigned buildNow=79;
 #define ECUBE_BUILD buildNow
@@ -90,7 +90,7 @@ trigger_mock=r'''
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
-constexpr int SETTINGS_SCENE=6,WL_CONNECTED=3;
+constexpr int SETTINGS_SCENE=7,WL_CONNECTED=3;
 bool autoChecked=false,probeBusy=false,scanPending=false,staPending=false,reconnectRequested=false,scanRequested=false,trial=false,recovery=false,key=true;
 struct Wifi{int state=0;uint32_t ip=0;int status(){return state;}uint32_t localIP(){return ip;}} WiFi;
 bool otaSafetyTrial(){return trial;} bool otaSafetyRecovery(){return recovery;} bool otaKeyReady(){return key;}
@@ -126,9 +126,9 @@ loop=ino[start:end]
 restore_mock=r'''
 #include <cassert>
 #include <cstdio>
-constexpr int SETTINGS_SCENE=6;
+constexpr int SETTINGS_SCENE=7;
 bool trial=false,recovery=false,skip=false;
-constexpr int COUNT=7; bool menuOpen=false;
+constexpr int COUNT=8; bool menuOpen=false;
 int resumeScene=-1,indexNow=-1,clears=0,firstApp=1;
 bool otaSafetyTrial(){return trial;}bool otaSafetyRecovery(){return recovery;}
 int settingsFirstApp(){return firstApp;}void settingsSkipNextAutoCheck(){skip=true;}
@@ -143,13 +143,13 @@ void loop(){
 int main(){
  boot();assert(menuOpen&&indexNow==1&&clears==0);
  firstApp=3;boot();assert(menuOpen&&indexNow==3);firstApp=1;boot();assert(menuOpen&&indexNow==1);
- trial=true;boot();assert(!menuOpen&&indexNow==1&&resumeScene==8);trial=false;loop();assert(menuOpen&&indexNow==1&&resumeScene==-1);clears=0;
+ trial=true;boot();assert(!menuOpen&&indexNow==1&&resumeScene==9);trial=false;loop();assert(menuOpen&&indexNow==1&&resumeScene==-1);clears=0;
  resumeScene=4;trial=true;boot();assert(indexNow==4&&clears==0);loop();assert(clears==0);trial=false;loop();assert(indexNow==4&&clears==1&&resumeScene==-1);
- resumeScene=6;trial=true;boot();assert(indexNow==1&&!skip&&clears==1);loop();assert(indexNow==1);trial=false;loop();assert(indexNow==6&&skip&&clears==2&&resumeScene==-1);
- skip=false;resumeScene=6;boot();assert(indexNow==6&&skip&&clears==3);
- skip=false;resumeScene=6;trial=true;boot();trial=false;recovery=true;loop();assert(indexNow==1&&!skip&&clears==4);
- recovery=false;resumeScene=10;trial=true;boot();assert(!menuOpen&&indexNow==1);trial=false;loop();assert(menuOpen&&indexNow==3&&resumeScene==-1);
- resumeScene=12;boot();assert(menuOpen&&indexNow==5&&resumeScene==-1);
+ resumeScene=7;trial=true;boot();assert(indexNow==1&&!skip&&clears==1);loop();assert(indexNow==1);trial=false;loop();assert(indexNow==7&&skip&&clears==2&&resumeScene==-1);
+ skip=false;resumeScene=7;boot();assert(indexNow==7&&skip&&clears==3);
+ skip=false;resumeScene=7;trial=true;boot();trial=false;recovery=true;loop();assert(indexNow==1&&!skip&&clears==4);
+ recovery=false;resumeScene=11;trial=true;boot();assert(!menuOpen&&indexNow==1);trial=false;loop();assert(menuOpen&&indexNow==3&&resumeScene==-1);
+ resumeScene=13;boot();assert(menuOpen&&indexNow==5&&resumeScene==-1);
  puts("Post-OTA scene restoration tests passed");
 }
 '''

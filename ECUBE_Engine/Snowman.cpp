@@ -1,0 +1,147 @@
+#include "Animation.h"
+#include "SmoothGlyph.h"
+#include <math.h>
+#include <string.h>
+#include <new>
+namespace {
+constexpr int NX=80,NY=60,CW=3,CH=4;
+constexpr float TAU=6.28318530718f;
+struct V{float x,y,z;}; struct P{float x,y,q;};
+struct Cell{uint16_t color;uint8_t glyph;};
+uint32_t hash(uint32_t n){n^=n>>16;n*=0x7feb352du;n^=n>>15;n*=0x846ca68bu;return n^(n>>16);}
+float unit(uint32_t n){return (hash(n)&65535u)/65535.f;}
+float wrap(float x,float w){return x-w*floorf(x/w);}
+
+class Snowman final:public Animation{
+ Cell live[NX*NY]{},view[NX*NY]{};
+ uint16_t depth[NX*NY]{};
+ uint8_t glyphMask[94][CW*CH]{};
+
+ V sphere[7][13];
+ float age=0,ca=1,sa=0,bob=0,phase=0,windX=0,windY=0; int direction=1; bool falling=false;
+ P projected(V p)const{
+  float x=ca*p.x-sa*p.z,z=sa*p.x+ca*p.z;
+  float d=12.f+z, y=p.y+bob;
+  return {40.f+119.f*x/d,30.f-99.f*(y+.15f*z)/d,32768.f/d};
+ }
+ void write(int x,int y,float q,char ch,uint16_t color){if(x<0||x>=NX||y<0||y>=NY||q<=0||q>65535)return;int i=y*NX+x;uint16_t d=uint16_t(q);if(d<=depth[i])return;depth[i]=d;live[i]={color,uint8_t(ch)};}
+ void put(V v,char c,uint16_t col){P p=projected(v);if(p.x>=0&&p.x<NX&&p.y>=0&&p.y<NY)write(int(p.x),int(p.y),p.q,c,col);}
+ uint16_t shade(uint16_t c,float l){return rgb(int((c>>11)*255.f/31*l),int(((c>>5)&63)*255.f/63*l),int((c&31)*255.f/31*l));}
+ void tri(P a,P b,P c,char glyph,uint16_t color){
+   float area=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+   if(fabsf(area)<.0001f)return;
+   if(area<0){P t=b;b=c;c=t;area=-area;}
+   int x0=int(ceilf(fminf(a.x,fminf(b.x,c.x))-.5f));if(x0<0)x0=0;
+   int x1=int(floorf(fmaxf(a.x,fmaxf(b.x,c.x))-.5f));if(x1>=NX)x1=NX-1;
+   int y0=int(ceilf(fminf(a.y,fminf(b.y,c.y))-.5f));if(y0<0)y0=0;
+   int y1=int(floorf(fmaxf(a.y,fmaxf(b.y,c.y))-.5f));if(y1>=NY)y1=NY-1;
+   if(x0>x1||y0>y1)return;
+   float dx0=b.y-c.y,dy0=c.x-b.x,dx1=c.y-a.y,dy1=a.x-c.x,dx2=a.y-b.y,dy2=b.x-a.x;
+   float px=x0+.5f,py=y0+.5f;
+   float w0=dx0*(px-b.x)+dy0*(py-b.y),w1=dx1*(px-c.x)+dy1*(py-c.y),w2=dx2*(px-a.x)+dy2*(py-a.y);
+   float inv=1.f/area, dq=(dx0*a.q+dx1*b.q+dx2*c.q)*inv;
+   for(int y=y0;y<=y1;++y){float u=w0,v=w1,w=w2,q=(u*a.q+v*b.q+w*c.q)*inv;
+     for(int x=x0;x<=x1;++x,u+=dx0,v+=dx1,w+=dx2,q+=dq){
+       if(u<-.0001f||v<-.0001f||w<-.0001f)continue;
+       int i=y*NX+x;uint16_t d=uint16_t(q);if(d<=depth[i])continue;
+       depth[i]=d;
+       live[i]={color,uint8_t(glyph)};
+     }w0+=dy0;w1+=dy1;w2+=dy2;
+   }
+ }
+ void quad(P a,P b,P c,P d,char glyph,uint16_t color){tri(a,b,c,glyph,color);tri(a,c,d,glyph,color);}
+
+ void face(V a,V b,V c,V d,uint16_t col,char ch='#'){
+   V u={b.x-a.x,b.y-a.y,b.z-a.z},v={d.x-a.x,d.y-a.y,d.z-a.z};
+   V n={u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x};
+   float len=sqrtf(n.x*n.x+n.y*n.y+n.z*n.z);if(len<.00001f)return;
+   float l=.48f+.52f*fabsf((-.32f*n.x+.74f*n.y-.59f*n.z)/len);
+   quad(projected(a),projected(b),projected(c),projected(d),ch,shade(col,l));
+ }
+ void line3(V a,V b,uint16_t col,char ch){P p=projected(a),q=projected(b);int steps=int(ceilf(fmaxf(fabsf(q.x-p.x),fabsf(q.y-p.y))))+1;for(int i=0;i<=steps;++i){float t=float(i)/steps;float x=p.x+(q.x-p.x)*t,y=p.y+(q.y-p.y)*t;if(x>=0&&x<NX&&y>=0&&y<NY)write(int(x),int(y),p.q+(q.q-p.q)*t+6,ch,col);}}
+ void ball(V c,V r,uint16_t col,char ch='#',float tilt=0){
+   P mesh[7][13];float co=cosf(tilt),si=sinf(tilt);
+   for(int i=0;i<7;++i)for(int j=0;j<13;++j){V u=sphere[i][j];float x=u.x*r.x,y=u.y*r.y;mesh[i][j]=projected({c.x+x*co-y*si,c.y+x*si+y*co,c.z+u.z*r.z});}
+   for(int i=0;i<6;++i)for(int j=0;j<12;++j){V n=sphere[i][j],m=sphere[i+1][j+1];float l=.58f+.42f*fmaxf(0.f,(-.35f*(n.x+m.x)+.72f*(n.y+m.y)-.60f*(n.z+m.z))*.5f);quad(mesh[i][j],mesh[i][j+1],mesh[i+1][j+1],mesh[i+1][j],ch,shade(col,l));}
+ }
+
+ V headPoint(V c,V v,float angle,float scale){
+  float co=cosf(angle),si=sinf(angle);v={v.x*scale,v.y*scale,v.z*scale};
+  if(direction==0)return {c.x+v.x,c.y+v.y*co-v.z*si,c.z+v.y*si+v.z*co};
+  return {c.x+v.x*co-v.y*si,c.y+v.x*si+v.y*co,c.z+v.z};
+ }
+ void head(V c,float size,float angle){
+  auto h=[&](float x,float y,float z){return headPoint(c,{x,y,z},angle,size);};
+  auto b=[&](float x,float y,float z,float r,uint16_t col,char ch){ball(h(x,y,z),{r*size,r*size,r*size},col,ch);};
+  b(0,0,0,.79f,rgb(235,248,255),'#');
+  for(int sign=-1;sign<=1;sign+=2)b(sign*.27f,.18f,-.70f,.10f,rgb(25,37,49),'@');
+  for(int j=-2;j<=2;++j)b(j*.15f,-.26f+.025f*j*j,-.70f,.067f,rgb(36,47,58),'o');
+  for(int j=0;j<5;++j)b(0,-.04f,-.76f-j*.105f,.13f-j*.023f,rgb(255,135,42),'+');
+  // Closed hat mesh; all vertices rotate with the rolling head.
+  auto ring=[&](float r,float y,float a){return h(r*cosf(a),y,r*sinf(a));};
+  for(int j=0;j<16;++j){float a=TAU*j/16,b=TAU*(j+1)/16;
+   face(ring(.84f,.61f,a),ring(.84f,.61f,b),ring(.54f,.61f,b),ring(.54f,.61f,a),rgb(55,70,94),'=');
+   for(int k=0;k<2;++k){float lo=k==0?.61f:.77f,hi=k==0?.77f:1.18f;face(ring(.54f,lo,a),ring(.54f,lo,b),ring(.54f,hi,b),ring(.54f,hi,a),k==0?rgb(210,47,65):rgb(39,52,72),'#');}
+   face(h(0,1.18f,0),ring(.54f,1.18f,a),ring(.54f,1.18f,b),h(0,1.18f,0),rgb(65,82,104),'#');
+  }
+ }
+ float stormStrength()const{return falling&&phase>=7.2f?fmaxf(0.f,fminf(1.f,fminf((phase-7.2f)/.65f,(11.4f-phase)/.85f))):0.f;}
+ void raster(){
+  memset(live,0,sizeof live);memset(depth,0,sizeof depth);ca=cosf(.13f);sa=sinf(.13f);
+  const uint16_t snow=rgb(220,240,255),twig=rgb(160,99,52),red=rgb(228,53,76),coal=rgb(37,46,61);
+  // Perspective snowfield with a dotted horizon and distant drifts.
+  for(int x=0;x<NX;++x){int horizon=35+int(2*sinf(x*.10f)+1.5f*cosf(x*.22f));for(int y=horizon;y<NY;++y){unsigned h=hash(x+y*NX);if(y==horizon||h%5<2)write(x,y,12,y==horizon?'_':h%3==0?':':'.',rgb(82+(y-horizon)*3,120+(y-horizon)*3,157+(y-horizon)*3));}}
+  for(int i=0;i<65;++i){float x=-8.f+16.f*unit(i*19+11),z=-2.f+12.f*unit(i*23+5);put({x,-2.76f,z},'.',rgb(155,194,224));}
+  ball({0,-1.55f,0},{1.18f,1.18f,1.18f},snow,'#');
+  ball({0,.16f,0},{.94f,.95f,.94f},snow,'+');
+  for(int j=0;j<3;++j)ball({0,.52f-.42f*j,-.91f},{.105f,.105f,.105f},coal,'@');
+  for(int j=0;j<24;++j){float a=TAU*j/24,b=TAU*(j+1)/24;face({.85f*cosf(a),.78f,.85f*sinf(a)},{.85f*cosf(b),.78f,.85f*sinf(b)},{.74f*cosf(b),1.08f,.74f*sinf(b)},{.74f*cosf(a),1.08f,.74f*sinf(a)},red,'=');}
+  for(int j=0;j<6;++j)ball({.48f+.025f*j,.85f-.14f*j,-.65f},{.17f,.18f,.10f},red,'+');
+  for(int sign=-1;sign<=1;sign+=2){V a={sign*.72f,.26f,0},b={sign*1.48f,.67f,.08f},c={sign*2.12f,1.05f,.12f};line3(a,b,twig,'/');line3(b,c,twig,'/');line3(b,{sign*1.58f,1.19f,.05f},twig,'|');line3(c,{sign*2.27f,1.38f,.08f},twig,'/');}
+  if(!falling)head({0,1.92f,0},1,0);
+  else if(phase<2.2f){
+    float t=phase;float travel=2.0f*t+1.1f*t*t;float y=fmaxf(-1.94f,1.92f-2.9f*t*t); if(travel<1.76f)y=fmaxf(y,.16f+sqrtf(fmaxf(0.f,1.76f*1.76f-travel*travel)));float bounce=t>1.12f?.22f*fabsf(sinf((t-1.12f)*10))*fmaxf(0.f,2.2f-t):0;
+    head({direction*travel,y+bounce,direction==0?travel:0},1,(direction==0?1.f:-float(direction))*travel/ .79f);
+  }else if(phase>=7.2f){float u=fminf(1.f,(phase-7.2f)/3.4f);float s=u*u*(3-2*u);if(s>.03f)head({0,1.13f+.79f*s,0},s,0);}
+  float storm=stormStrength();
+  int count=55+int(storm*180);for(int i=0;i<count;++i){float z=-3.f+unit(i*31+17)*13.f;float x=wrap(unit(i*71+9)*18.f+age*.17f*(1+unit(i))+windX,18.f)-9.f;float y=5.f-wrap(unit(i*41+4)*9.f+age*(.4f+unit(i*17)*.65f)+windY,9.f);put({x,y,z},storm>.4f?'-':(i%5==0?'*':'.'),rgb(155+int(storm*75),190+int(storm*45),235));}
+ }
+ public:
+ bool begin()override{
+   for(int c=33;c<=126;++c){
+     const uint8_t* src=glyphLevel0+(c-32)*18;
+     for(int y=0;y<CH;++y)for(int x=0;x<CW;++x){
+       int sum=0, mx=CW-1-x;
+       for(int sy=0;sy<7;++sy)for(int sx=0;sx<5;++sx){
+         int wx=(mx+1)*5<(sx+1)*CW?(mx+1)*5:(sx+1)*CW;
+         wx-=mx*5>sx*CW?mx*5:sx*CW;
+         int wy=(y+1)*7<(sy+1)*CH?(y+1)*7:(sy+1)*CH;
+         wy-=y*7>sy*CH?y*7:sy*CH;
+         if(wx>0&&wy>0)sum+=wx*wy*smoothglyph::coverage(src,sy*5+sx);
+       }
+       glyphMask[c-33][y*CW+x]=uint8_t((sum+17)/35);
+     }
+   }
+   for(int i=0;i<7;++i)for(int j=0;j<13;++j){float a=-TAU*.25f+TAU*.5f*i/6.f,b=TAU*j/12.f;sphere[i][j]={cosf(a)*cosf(b),sinf(a),cosf(a)*sinf(b)};}
+
+   raster();return true;
+ }
+ void tilt(int d)override{if(!falling){direction=d;phase=0;falling=true;}}
+ void update(float dt)override{age=fmodf(age+dt,210.f);if(falling){phase+=dt;if(phase>=11.4f){falling=false;phase=0;}}float wind=stormStrength();windX=wrap(windX+dt*wind*6.f,18.f);windY=wrap(windY+dt*wind*1.8f,9.f);raster();}
+ void snapshot()override{memcpy(view,live,sizeof view);}
+ void renderStrip(uint16_t* out,int y)override{
+   memset(out,0,LCD_W*STRIP*sizeof(uint16_t));
+   for(int row=y/CH;row<NY&&row*CH<y+STRIP;++row){
+     for(int col=0;col<NX;++col){
+       const Cell& c=view[row*NX+col];if(c.glyph<33||c.glyph>126)continue;
+       const uint8_t* mask=glyphMask[c.glyph-33];
+       int px=LCD_W-(col+1)*CW;
+       for(int dy=0;dy<CH;++dy){int py=row*CH+dy-y;if(py<0||py>=STRIP)continue;
+         for(int dx=0;dx<CW;++dx){int a=mask[dy*CW+dx];if(a)out[py*LCD_W+px+dx]=smoothglyph::blend(0,c.color,a);}
+       }
+     }
+   }
+ }
+};
+}
+Animation* makeSnowman(){return new(std::nothrow) Snowman;}

@@ -28,5 +28,6 @@ int main(){
   assert(dog(0,0)==E::None);
   for(int i=0;i<16;++i)assert(dog(-25,0)==E::None);assert(dog(-25,0)==E::Exit);
  }
+ for(int dir=-1;dir<=1;++dir){g=Gesture();t=0;auto snow=[&](float p,float r){t+=25;return g.poll(false,true,p,r,0,t,false,true);};snow(0,0);float p=dir==0?25:0,r=dir*16;for(int i=0;i<16;++i)assert(snow(p,r)==E::None);assert(snow(p,r)==(dir<0?E::SnowLeft:dir>0?E::SnowRight:E::SnowBack));for(int i=0;i<40;++i)assert(snow(p,r)==E::None);snow(0,0);for(int i=0;i<16;++i)assert(snow(-25,0)==E::None);assert(snow(-25,0)==E::Exit);}
  puts("Gesture: 16 degree browse, 400 ms hold, no cooldown, direction changes, neutral gate and timer wrap passed");
 }

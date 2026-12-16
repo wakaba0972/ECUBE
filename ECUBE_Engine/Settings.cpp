@@ -24,7 +24,7 @@ void displayBrightness(uint8_t percent);
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <cstdio>
-const char* const sceneNames[SCENE_COUNT]={"ASCII Rain","ASCII Aquarium V2","ASCII Christmas","ASCII Snow Globe","ASCII Santa Sleigh","ASCII Gift Dog"};
+const char* const sceneNames[SCENE_COUNT]={"ASCII Rain","ASCII Aquarium V2","ASCII Christmas","ASCII Snow Globe","ASCII Santa Sleigh","ASCII Gift Dog","ASCII Snowman"};
 namespace {
 struct LegacyConfig {uint8_t order[5]; uint8_t mask, first; char ssid[33], pass[65];};
 constexpr unsigned ALL_MASK=(1u<<SCENE_COUNT)-1;
@@ -36,8 +36,9 @@ struct ConfigV5 {uint8_t order[6]; uint8_t mask, first; char ssid[33], pass[65];
 struct ConfigV6 {uint8_t order[7]; uint8_t mask, first; char ssid[33], pass[65]; uint8_t lowHeat, brightness;};
 struct ConfigV7 {uint8_t order[4]; uint8_t mask, first; char ssid[33], pass[65]; uint8_t lowHeat, brightness;};
 using ConfigV8=ConfigV4;
-struct Config {uint8_t order[SCENE_COUNT]={0,1,2,3,4,5}; uint8_t mask=ALL_MASK, first=0; char ssid[33]={}, pass[65]={}; uint8_t lowHeat=0, brightness=100;};
-static_assert(sizeof(ConfigV2)==106 && sizeof(ConfigV3)==108 && sizeof(ConfigV4)==107 && sizeof(ConfigV5)==108 && sizeof(ConfigV6)==109 && sizeof(ConfigV7)==106 && sizeof(Config)==108,"Unexpected settings layout");
+using ConfigV9=ConfigV5;
+struct Config {uint8_t order[SCENE_COUNT]={0,1,2,3,4,5,6}; uint8_t mask=ALL_MASK, first=0; char ssid[33]={}, pass[65]={}; uint8_t lowHeat=0, brightness=100;};
+static_assert(sizeof(ConfigV2)==106 && sizeof(ConfigV3)==108 && sizeof(ConfigV4)==107 && sizeof(ConfigV5)==108 && sizeof(ConfigV6)==109 && sizeof(ConfigV7)==106 && sizeof(Config)==109,"Unexpected settings layout");
 uint16_t autoplayMinutes=0;
 Config cfg; bool running=false, apOK=false; constexpr char apName[]="ECUBE"; char formToken[17]; constexpr char apPassword[]="12345678"; WebServer* server=nullptr;
 bool pageDirty=false, exitRequested=false, pageStarting=false;
@@ -169,10 +170,10 @@ template<class T> bool persistVerified(const char* ns,const char* key,const T& v
 }
 bool save(const Config& c){
  if(!valid(c))return false;
- // Retain cfg8 for rollback; cfg9 adds Gift Dog. wifi1 remains authoritative.
+ // Retain cfg8/cfg9 for rollback; cfg10 adds Snowman. wifi1 remains authoritative.
  WifiRecord r=wifiRecord(c);Config mirror=c;
  memcpy(mirror.ssid,r.ssid,sizeof mirror.ssid);memcpy(mirror.pass,r.pass,sizeof mirror.pass);
- if(!persistVerified("ecube","cfg9",mirror))return false;
+ if(!persistVerified("ecube","cfg10",mirror))return false;
  return persistVerified(WIFI_NS,WIFI_KEY,r);
 }
 bool authorized(){
@@ -382,7 +383,8 @@ bool settingsLoad(){
  if(stableOK){r.credentials(stable,"wifi1");}
  Preferences p;
  if(p.begin("ecube",true)){
-  Config c{};if(readLegacy(p,"cfg9",c)){r.credentials(c,"cfg9");r.power(c);r.scenes(c,"cfg9");}
+  Config c{};if(readLegacy(p,"cfg10",c)){r.credentials(c,"cfg10");r.power(c);r.scenes(c,"cfg10");}
+  if(!r.wifi||!r.display||!r.order){ConfigV9 old{};if(readLegacy(p,"cfg9",old)){r.credentials(old,"cfg9");r.power(old);Config test{};for(int i=0;i<6;++i)test.order[i]=old.order[i];test.first=old.first;if(old.first<6)r.scenes(test,"cfg9");}}
   if(!r.wifi||!r.display||!r.order){ConfigV8 old{};if(readLegacy(p,"cfg8",old)){r.credentials(old,"cfg8");r.power(old);Config test{};for(int i=0;i<5;++i)test.order[i]=old.order[i];test.first=old.first;if(old.first<5)r.scenes(test,"cfg8");}}
   if(!r.wifi||!r.display||!r.order){ConfigV7 old{};if(readLegacy(p,"cfg7",old)){
    r.credentials(old,"cfg7");r.power(old);Config test{};for(int i=0;i<4;++i)test.order[i]=old.order[i];test.order[4]=4;test.first=old.first;if(old.first<4)r.scenes(test,"cfg7");
@@ -414,12 +416,13 @@ bool settingsTrialHealthy(){
  WifiRecord w{};Config stored{};Preferences p;
  if(!readWifi(w,false)||strcmp(w.ssid,cfg.ssid)||strcmp(w.pass,cfg.pass))return false;
  if(!p.begin("ecube",true))return false;
- bool ok=readLegacy(p,"cfg9",stored)&&valid(stored)&&!memcmp(&stored,&cfg,sizeof cfg);
- if(!p.isKey("cfg9")){ConfigV8 old{};if(readLegacy(p,"cfg8",old)&&old.first<5){Config migrated{};for(int i=0;i<5;++i)migrated.order[i]=old.order[i];migrated.first=old.first;migrated.lowHeat=old.lowHeat;migrated.brightness=old.brightness;memcpy(migrated.ssid,old.ssid,sizeof old.ssid);memcpy(migrated.pass,old.pass,sizeof old.pass);ok=valid(migrated)&&!memcmp(&migrated,&cfg,sizeof cfg);}}
+ bool ok=readLegacy(p,"cfg10",stored)&&valid(stored)&&!memcmp(&stored,&cfg,sizeof cfg);
+ if(!p.isKey("cfg10")){ConfigV9 old{};if(readLegacy(p,"cfg9",old)&&old.first<6){Config migrated{};for(int i=0;i<6;++i)migrated.order[i]=old.order[i];migrated.first=old.first;migrated.lowHeat=old.lowHeat;migrated.brightness=old.brightness;memcpy(migrated.ssid,old.ssid,sizeof old.ssid);memcpy(migrated.pass,old.pass,sizeof old.pass);ok=valid(migrated)&&!memcmp(&migrated,&cfg,sizeof cfg);}}
+ if(!p.isKey("cfg10")&&!p.isKey("cfg9")){ConfigV8 old{};if(readLegacy(p,"cfg8",old)&&old.first<5){Config migrated{};for(int i=0;i<5;++i)migrated.order[i]=old.order[i];migrated.first=old.first;migrated.lowHeat=old.lowHeat;migrated.brightness=old.brightness;memcpy(migrated.ssid,old.ssid,sizeof old.ssid);memcpy(migrated.pass,old.pass,sizeof old.pass);ok=valid(migrated)&&!memcmp(&migrated,&cfg,sizeof cfg);}}
  p.end();return ok;
 }
 uint16_t settingsAutoplayMinutes(){return autoplayMinutes;}
-constexpr uint8_t fixedOrder[SCENE_COUNT]={0,1,2,3,4,5};
+constexpr uint8_t fixedOrder[SCENE_COUNT]={0,1,2,3,4,5,6};
 int settingsAutoplayNext(int current){return auto_cycle::next(fixedOrder,SCENE_COUNT,current);}
 int settingsFirstApp(){return fixedOrder[0];}
 int settingsNext(int current,int delta){int slots[SCENE_COUNT+1];slots[0]=fixedOrder[0];slots[1]=SETTINGS_SCENE;for(int i=1;i<SCENE_COUNT;++i)slots[i+1]=fixedOrder[i];int pos=0;for(int i=0;i<=SCENE_COUNT;++i)if(slots[i]==current)pos=i;return slots[(pos+(delta<0?-1:1)+SCENE_COUNT+1)%(SCENE_COUNT+1)];}

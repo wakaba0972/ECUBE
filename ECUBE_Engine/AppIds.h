@@ -8,6 +8,7 @@
  X("snow_globe", "ASCII Snow Globe", makeSnowGlobe) \
  X("santa_sleigh", "ASCII Santa Sleigh", makeSantaSleigh) \
  X("gift_dog", "ASCII Gift Dog", makeGiftDog) \
+ X("snowman", "ASCII Snowman", makeSnowman) \
  X("wifi_settings", "WiFi Settings", makeSettings)
 #define ECUBE_ID(id,name,factory) id,
 constexpr const char* appIds[]={ECUBE_APPS(ECUBE_ID)};
