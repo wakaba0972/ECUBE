@@ -19,12 +19,13 @@ class Gesture {
   if(menu){
    if(fabsf(pitch)<15&&fabsf(roll)>=COVER_BROWSE_DEG)e=roll>0?Right:Left;
    else if(fabsf(roll)<15&&pitch>=COVER_ENTER_DEG)e=Enter;
-  }else if(fabsf(roll)<15&&pitch<=-COVER_EXIT_DEG)e=Exit;
-  if(petMode&&!menu&&candidate==Exit&&e==None&&!neutral&&fabsf(roll)<15&&pitch<0){return None;}
-  if(petMode&&!menu&&candidate==Exit&&e==None&&neutral&&uint32_t(now-since)>=100&&uint32_t(now-since)<1200){reset();return Pet;}
+  }else{
+   if(fabsf(roll)<15&&pitch<=-COVER_EXIT_DEG)e=Exit;
+   else if(petMode&&((fabsf(pitch)<15&&fabsf(roll)>=COVER_BROWSE_DEG)||(fabsf(roll)<15&&pitch>=COVER_ENTER_DEG)))e=Pet;
+  }
   if(e!=candidate){candidate=e;since=now;return None;}
-  if(e!=None&&uint32_t(now-since)>=(petMode&&!menu&&e==Exit?1200u:COVER_HOLD_MS)){
-   since=now;if(e==Enter||e==Exit)reset();return e;
+  if(e!=None&&uint32_t(now-since)>=COVER_HOLD_MS){
+   since=now;if(e==Enter||e==Exit||e==Pet)reset();return e;
   }return None;
  }
  private:

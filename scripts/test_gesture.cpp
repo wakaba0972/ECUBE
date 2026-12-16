@@ -18,12 +18,15 @@ int main(){
  fresh();hold(true,0,16,8);tick(true,0,0,false);hold(true,0,16,40);tick(true,0,0);hold(true,0,16,17,E::Right);
  // Neutral re-arm after reset; timer wraps safely.
  g=Gesture();t=0xffffff00u;tick(true,0,0);hold(true,0,-16,17,E::Left);g.reset();tick(true,0,0);hold(true,0,16,16);hold(true,0,16,1,E::Right);
- // Dog short tilt and gradual return pet once; long tilt exits.
- g=Gesture();t=0;
- auto dog=[&](float p){t+=25;return g.poll(false,true,p,0,0,t,true);};
- assert(dog(0)==E::None);for(int i=0;i<9;++i)assert(dog(-25)==E::None);
- assert(dog(-18)==E::None);assert(dog(0)==E::Pet);assert(dog(0)==E::None);
- for(int i=0;i<48;++i)assert(dog(-25)==E::None);assert(dog(-25)==E::Exit);
- assert(dog(0)==E::None);
+ // Dog: back/left/right pet once per tilt; forward exits normally.
+ for(int dir=0;dir<3;++dir){
+  g=Gesture();t=0;
+  auto dog=[&](float p,float r){t+=25;return g.poll(false,true,p,r,0,t,true);};
+  assert(dog(0,0)==E::None);float p=dir==0?25:0,r=dir==1?-16:dir==2?16:0;
+  for(int i=0;i<16;++i)assert(dog(p,r)==E::None);assert(dog(p,r)==E::Pet);
+  for(int i=0;i<60;++i)assert(dog(p,r)==E::None);
+  assert(dog(0,0)==E::None);
+  for(int i=0;i<16;++i)assert(dog(-25,0)==E::None);assert(dog(-25,0)==E::Exit);
+ }
  puts("Gesture: 16 degree browse, 400 ms hold, no cooldown, direction changes, neutral gate and timer wrap passed");
 }
