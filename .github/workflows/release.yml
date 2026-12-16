@@ -26,7 +26,7 @@ jobs:
           arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core install esp32:esp32@3.3.12 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
       - name: Compile
-        run: arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs --output-dir "$RUNNER_TEMP/ecube-build" source/ECUBE_Engine
+        run: arduino-cli compile --fqbn esp32:esp32:pico32:PartitionScheme=min_spiffs --output-dir "$RUNNER_TEMP/ecube-build" source/ECUBE_Engine
       - name: Prepare signed catalog
         env:
           SIGNING_KEY: ${{ secrets.ECUBE_OTA_SIGNING_KEY }}

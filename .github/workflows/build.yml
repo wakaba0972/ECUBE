@@ -17,7 +17,7 @@ jobs:
           arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core install esp32:esp32@3.3.12 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
       - name: Compile
-        run: arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs --output-dir build ECUBE_Engine
+        run: arduino-cli compile --fqbn esp32:esp32:pico32:PartitionScheme=min_spiffs --output-dir build ECUBE_Engine
       - name: Validate OTA slot size
         run: |
           python - <<'PY'
