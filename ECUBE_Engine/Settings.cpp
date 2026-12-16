@@ -3,6 +3,8 @@
 #include "Version.h"
 #include "NetworkCheck.h"
 #include "OTA.h"
+#include "OtaSafety.h"
+#include "AutoCycle.h"
 #include "OtaSchedule.h"
 #include <esp_timer.h>
 #include <time.h>
@@ -34,6 +36,7 @@ struct ConfigV6 {uint8_t order[7]; uint8_t mask, first; char ssid[33], pass[65];
 struct ConfigV7 {uint8_t order[4]; uint8_t mask, first; char ssid[33], pass[65]; uint8_t lowHeat, brightness;};
 struct Config {uint8_t order[SCENE_COUNT]={0,1,2,3,4}; uint8_t mask=ALL_MASK, first=0; char ssid[33]={}, pass[65]={}; uint8_t lowHeat=0, brightness=100;};
 static_assert(sizeof(ConfigV2)==106 && sizeof(ConfigV3)==108 && sizeof(ConfigV4)==107 && sizeof(ConfigV5)==108 && sizeof(ConfigV6)==109 && sizeof(ConfigV7)==106 && sizeof(Config)==107,"Unexpected settings layout");
+uint16_t autoplayMinutes=0;
 Config cfg; bool running=false, apOK=false; constexpr char apName[]="ECUBE"; char formToken[17]; constexpr char apPassword[]="12345678"; WebServer* server=nullptr;
 bool pageDirty=false, exitRequested=false;
 uint32_t idleSince=0, failedSince=0;
@@ -181,7 +184,8 @@ String pageHeader(const char* title){
 void formStart(String& h,const char* action){h+="<form method='post' action='";h+=action;h+="'><input type='hidden' name='token' value='";h+=formToken;h+="'>";}
 bool checkPost(){if(!authorized())return false;if(server->arg("token")!=formToken){server->send(403,"text/plain","Invalid form token. Reload settings.");return false;}return true;}
 void savedPage(const char* path){server->sendHeader("Location",path);server->send(303,"text/plain","Saved");}
-void root(){if(!authorized())return;String h=pageHeader("Animation pages");formStart(h,"/save-animations");h+=F("<p>All animations are enabled. Wi-Fi settings is always page 2.</p><fieldset><legend>Page order</legend>");for(int i=0;i<SCENE_COUNT;++i){if(i==1)h+=F("<div class='fixed'><span>Position 2: Wi-Fi settings</span><strong>FIXED</strong></div>");h+="<label>Position ";h+=String(i==0?1:i+2);h+=" <select name='o";h+=String(i);h+="'>";for(int j=0;j<SCENE_COUNT;++j){h+="<option value='";h+=String(j);h+="'";if(cfg.order[i]==j)h+=" selected";h+=">";h+=sceneNames[j];h+="</option>";}h+="</select></label>";}h+=F("</fieldset><label>Boot default <select name='first'>");for(int j=0;j<SCENE_COUNT;++j){h+="<option value='";h+=String(j);h+="'";if(cfg.first==j)h+=" selected";h+=">";h+=sceneNames[j];h+="</option>";}h+=F("</select></label><button>Save animation settings</button></form><footer>ECUBE Engine &middot; Local configuration</footer></main></body></html>");server->send(200,"text/html",h);}
+void root(){if(!authorized())return;String h=pageHeader("Animation pages");formStart(h,"/save-animations");h+=F("<p>All animations are enabled. Wi-Fi settings is always page 2.</p><fieldset><legend>Page order</legend>");for(int i=0;i<SCENE_COUNT;++i){if(i==1)h+=F("<div class='fixed'><span>Position 2: Wi-Fi settings</span><strong>FIXED</strong></div>");h+="<label>Position ";h+=String(i==0?1:i+2);h+=" <select name='o";h+=String(i);h+="'>";for(int j=0;j<SCENE_COUNT;++j){h+="<option value='";h+=String(j);h+="'";if(cfg.order[i]==j)h+=" selected";h+=">";h+=sceneNames[j];h+="</option>";}h+="</select></label>";}h+=F("</fieldset><label>Boot default <select name='first'>");for(int j=0;j<SCENE_COUNT;++j){h+="<option value='";h+=String(j);h+="'";if(cfg.first==j)h+=" selected";h+=">";h+=sceneNames[j];h+="</option>";}h+=F("</select></label><button>Save animation settings</button></form>");formStart(h,"/save-autoplay");h+=F("<fieldset><legend>Automatic rotation</legend><label>Minutes per animation (0 = Off)<input type='number' name='minutes' min='0' max='3600' step='1' required value='");h+=String(autoplayMinutes);h+=F("'></label><p>0 disables rotation. 1-3600 minutes, follows animation order and skips Wi-Fi settings.</p><button>Save rotation interval</button></fieldset></form><footer>ECUBE Engine &middot; Local configuration</footer></main></body></html>");server->send(200,"text/html",h);}
+void submitAutoplay(){if(!checkPost())return;if(probeBusy){server->send(409,"text/plain","Network busy");return;}uint16_t n;if(!auto_cycle::parse(server->arg("minutes").c_str(),n)){server->send(400,"text/plain","Enter an integer from 0 to 3600");return;}if(!persistVerified("ecube","cycle1",n)){server->send(500,"text/plain","NVS write failed");return;}autoplayMinutes=n;savedPage("/");}
 void networkStatus(){if(!authorized())return;String h;
  h+=F("AP: Active\nRouter: ");h+=staMessage;
  h+=F("\nWiFi status: ");h+=String((int)WiFi.status());
@@ -214,6 +218,8 @@ void firmwarePage(){if(!authorized())return;String h=pageHeader("Firmware");
  h+=F("<fieldset><legend>Current version</legend><h2>v" ECUBE_VERSION "</h2><p>Signed OTA releases only. Keep power connected while installing.</p><p>Repository: " ECUBE_GITHUB_REPO "</p><p>Signing key: ");h+=(otaKeyReady()?"Configured":"Not configured - see README");h+=F("</p></fieldset>");
  h+=F("<fieldset><legend>Latest version</legend><p>Automatic checks at startup and Taiwan midnight; one retry at 00:05.</p><pre id='fwstatus' style='white-space:pre-wrap'>");h+=esc(firmwareMessage);h+=F("</pre><progress id='fwprogress' max='100' value='0' style='width:100%;display:none'></progress>");
  if(!probeBusy){
+  h+=F("<p>Safety: ");h+=esc(otaSafetyStatus().c_str());h+=F("</p>");
+  if(otaSafetyCanRollback()){formStart(h,"/firmware-rollback");h+=F("<label><input type='checkbox' name='confirm' value='1' required>Restore previous firmware and block this build</label><button>Restore previous firmware</button></form>");}
   if(otaCount()){h+=F("<p>Latest signed release: v");h+=otaEntry(0).version;h+=F("</p>");}
   formStart(h,"/firmware-install");h+=F("<button>Update to Latest</button></form>");
   if(otaCount()&&otaEntry(0).build<=ECUBE_BUILD)h+=F("<p>Up to date at last check. You can check again.</p>");
@@ -221,6 +227,7 @@ void firmwarePage(){if(!authorized())return;String h=pageHeader("Firmware");
  h+=F(R"HTML(<script>async function poll(){try{let r=await fetch('/api/firmware',{cache:'no-store'});if(!r.ok)return;let t=(await r.text()).split('\n');document.getElementById('fwstatus').textContent=t[2];let p=document.getElementById('fwprogress');p.style.display=Number(t[1])>=0?'block':'none';p.value=Math.max(0,Number(t[1]));if(window.wasBusy&&t[0]=='0')location.reload();window.wasBusy=t[0]=='1';}catch(e){document.getElementById('fwstatus').textContent='Connecting to ECUBE...'}}poll();setInterval(poll,1000)</script></fieldset><footer>ECUBE Engine &middot; Signed firmware manager</footer></main></body></html>)HTML");server->send(200,"text/html",h);
 }
 void firmwareStatus(){if(!authorized())return;String h=String(probeBusy?1:0)+"\n"+String(otaProgress())+"\n"+firmwareMessage;server->sendHeader("Cache-Control","no-store");server->send(200,"text/plain",h);}
+void firmwareRollback(){if(!checkPost())return;if(probeBusy||scanPending||staPending||reconnectRequested||scanRequested){server->send(409,"text/plain","Network busy");return;}if(server->arg("confirm")!="1"||!otaSafetyManualRollback()){server->send(409,"text/plain","Rollback unavailable or previous image failed validation");return;}server->send(200,"text/plain","Previous firmware selected; rebooting");delay(500);ESP.restart();}
 void firmwareInstall(){
  if(!checkPost())return;
  if(probeBusy||scanPending||staPending||reconnectRequested||scanRequested){server->send(409,"text/plain","Network busy; try again");return;}
@@ -253,7 +260,7 @@ class SettingsPage:public TextPage {
    Serial.printf("AP: tx power reduced=%d; softAP\n",powerOK); Serial.flush();
    apOK=WiFi.softAP(apName, apPassword, 1, false, 2);
    Serial.printf("AP: softAP result=%d heap=%u\n",apOK,(unsigned)ESP.getFreeHeap()); Serial.flush();
-   if(apOK){Serial.println("AP: starting WebServer"); Serial.flush(); server=new(std::nothrow) WebServer(80);if(server){server->on("/",HTTP_GET,root);server->on("/firmware",HTTP_GET,firmwarePage);server->on("/api/firmware",HTTP_GET,firmwareStatus);server->on("/firmware-install",HTTP_POST,firmwareInstall);server->on("/wifi",HTTP_GET,wifiPage);server->on("/save-animations",HTTP_POST,submitAnimations);server->on("/save-wifi",HTTP_POST,submitWifi);server->on("/save-dns",HTTP_POST,saveDns);server->on("/api/network",HTTP_GET,networkStatus);server->on("/scan-networks",HTTP_POST,networkScan);server->on("/reconnect",HTTP_POST,networkReconnect);server->on("/test-github",HTTP_POST,networkProbe);server->on("/sync-time",HTTP_POST,syncBrowserClock);server->begin();Serial.println("AP: WebServer ready"); Serial.flush();}}
+   if(apOK){Serial.println("AP: starting WebServer"); Serial.flush(); server=new(std::nothrow) WebServer(80);if(server){server->on("/",HTTP_GET,root);server->on("/firmware",HTTP_GET,firmwarePage);server->on("/api/firmware",HTTP_GET,firmwareStatus);server->on("/firmware-install",HTTP_POST,firmwareInstall);server->on("/wifi",HTTP_GET,wifiPage);server->on("/save-animations",HTTP_POST,submitAnimations);server->on("/save-autoplay",HTTP_POST,submitAutoplay);server->on("/firmware-rollback",HTTP_POST,firmwareRollback);server->on("/save-wifi",HTTP_POST,submitWifi);server->on("/save-dns",HTTP_POST,saveDns);server->on("/api/network",HTTP_GET,networkStatus);server->on("/scan-networks",HTTP_POST,networkScan);server->on("/reconnect",HTTP_POST,networkReconnect);server->on("/test-github",HTTP_POST,networkProbe);server->on("/sync-time",HTTP_POST,syncBrowserClock);server->begin();Serial.println("AP: WebServer ready"); Serial.flush();}}
    if(!apOK||!server){settingsStop();}
    else {idleSince=millis();idleTracking=true;startSta();}
    displayBacklight(true);
@@ -357,6 +364,8 @@ bool settingsLoad(){
   p.end();
  }else Serial.println("NVS ecube: namespace unavailable");
  cfg=r.config;
+ autoplayMinutes=0;Preferences cycle;uint16_t interval=0;if(cycle.begin("ecube",true)){if(cycle.getBytesLength("cycle1")==sizeof interval&&cycle.getBytes("cycle1",&interval,sizeof interval)==sizeof interval&&interval<=3600)autoplayMinutes=interval;cycle.end();}
+ Serial.printf("Auto rotation: %u minutes (0=off)\n",(unsigned)autoplayMinutes);
  Serial.printf("NVS loaded: wifi=%s (%s), display=%s, scenes=%s\n",r.wifi?r.wifiKey:"none",cfg.ssid[0]?"configured":"empty",r.display?"saved":"default",r.order?r.orderKey:"default");
  // Seed only the independent Wi-Fi record when recovering legacy credentials.
  // Never replace the legacy blob with defaults just because reading failed.
@@ -369,6 +378,14 @@ bool settingsEnsurePersisted(){
  if(!cfg.ssid[0]){Serial.println("NVS OTA preflight: no configured Wi-Fi");return false;}
  bool ok=save(cfg);Serial.printf("NVS OTA preflight: %s\n",ok?"verified":"FAILED; update deferred");return ok;
 }
+bool settingsTrialHealthy(){
+ WifiRecord w{};Config stored{};Preferences p;
+ if(!readWifi(w,false)||strcmp(w.ssid,cfg.ssid)||strcmp(w.pass,cfg.pass))return false;
+ if(!p.begin("ecube",true))return false;
+ bool ok=readLegacy(p,"cfg8",stored)&&valid(stored)&&!memcmp(&stored,&cfg,sizeof cfg);p.end();return ok;
+}
+uint16_t settingsAutoplayMinutes(){return autoplayMinutes;}
+int settingsAutoplayNext(int current){return auto_cycle::next(cfg.order,SCENE_COUNT,current);}
 int settingsDefault(){return cfg.first;}
 int settingsNext(int current,int delta){int slots[SCENE_COUNT+1];slots[0]=cfg.order[0];slots[1]=SETTINGS_SCENE;for(int i=1;i<SCENE_COUNT;++i)slots[i+1]=cfg.order[i];int pos=0;for(int i=0;i<=SCENE_COUNT;++i)if(slots[i]==current)pos=i;return slots[(pos+(delta<0?-1:1)+SCENE_COUNT+1)%(SCENE_COUNT+1)];}
 Animation* makeSettings(){return new(std::nothrow) SettingsPage;}
@@ -468,15 +485,16 @@ void settingsApplyPower(){applyCpu();displayBrightness(cfg.brightness);}
 bool settingsLowHeat(){return cfg.lowHeat!=0;}
 
 void settingsBootCheck(){
- int64_t started=monotonicSeconds();bool ok=firmwareBootCheck(cfg.ssid,cfg.pass);
+ int64_t started=monotonicSeconds();bool protectedBoot=otaSafetyTrial()||otaSafetyRecovery();bool ok=!protectedBoot&&firmwareBootCheck(cfg.ssid,cfg.pass);
+ if(protectedBoot){bootLine("[INFO] OTA health / safe mode",rgb(255,180,70));snprintf(firmwareMessage,sizeof firmwareMessage,"OTA deferred during health check / safe mode");}
  schedule.boot(ok,networkClockUsable(),time(nullptr),started);
  logOtaSchedule();
  if(ok)snprintf(firmwareMessage,sizeof firmwareMessage,"Firmware up to date (v%s)",ECUBE_VERSION);
- else snprintf(firmwareMessage,sizeof firmwareMessage,"%s",firmwareCheckStatus());
+ else if(!protectedBoot)snprintf(firmwareMessage,sizeof firmwareMessage,"%s",firmwareCheckStatus());
 }
 void settingsDailyCheck(bool settingsScene){
  // Do not race AP startup/teardown, scans, diagnostics or manual updates.
- if(!cfg.ssid[0]||probeBusy||scanPending||staPending||reconnectRequested||scanRequested||(settingsScene&&!server))return;
+ if(otaSafetyTrial()||otaSafetyRecovery()||!cfg.ssid[0]||probeBusy||scanPending||staPending||reconnectRequested||scanRequested||(settingsScene&&!server))return;
  bool valid=networkClockUsable();int64_t now=time(nullptr),mono=monotonicSeconds();
  bool wasWall=schedule.usesWallClock();int64_t oldDue=schedule.deadline();
  bool due=schedule.ready(valid,now,mono);

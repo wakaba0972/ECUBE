@@ -3,6 +3,8 @@
 #include "Settings.h"
 #include "Version.h"
 #include "OTA.h"
+#include "OtaSafety.h"
+#include "AutoCycle.h"
 #include <math.h>
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
@@ -13,11 +15,11 @@ struct Entry {const char* name; Animation*(*factory)();};
 const Entry registry[]={{"ASCII Rain",makeRain},{"ASCII Aquarium V2",makeAquarium},{"ASCII Christmas",makeChristmas},{"ASCII Snow Globe",makeSnowGlobe},{"ASCII Santa Sleigh",makeSantaSleigh},{"WiFi Settings",makeSettings}};
 constexpr int COUNT=sizeof(registry)/sizeof(registry[0]);
 static_assert(COUNT==SCENE_COUNT+1,"Scene registry mismatch");
-Animation* active=nullptr; int indexNow=0;
+Animation* active=nullptr; int indexNow=0; uint32_t cycleStarted=0;
 SemaphoreHandle_t go,done; float stepDt; uint32_t updateUs,prevUs,windowUs,frames,sumUpdate,sumDraw;
 void worker(void*){for(;;){xSemaphoreTake(go,portMAX_DELAY);uint32_t t=micros();active->update(stepDt);updateUs=micros()-t;xSemaphoreGive(done);}}
 // Only called by loop owner, after worker and display have both completed.
-void selectAnimation(int i){delete active;active=nullptr;indexNow=(i+COUNT)%COUNT;for(int n=0;n<COUNT;++n){active=registry[indexNow].factory();if(active&&active->begin())break;delete active;active=nullptr;Serial.println("Animation allocation failed; trying next");indexNow=settingsNext(indexNow,1);}if(!active){Serial.println("No animation fits RAM");return;}active->snapshot();prevUs=windowUs=micros();frames=sumUpdate=sumDraw=0;Serial.printf("Scene: %s | heap=%u largest=%u\n",registry[indexNow].name,(unsigned)ESP.getFreeHeap(),(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));}
+void selectAnimation(int i){delete active;active=nullptr;indexNow=(i+COUNT)%COUNT;for(int n=0;n<COUNT;++n){active=registry[indexNow].factory();if(active&&active->begin())break;delete active;active=nullptr;Serial.println("Animation allocation failed; trying next");indexNow=settingsNext(indexNow,1);}if(!active){Serial.println("No animation fits RAM");return;}active->snapshot();cycleStarted=millis();prevUs=windowUs=micros();frames=sumUpdate=sumDraw=0;Serial.printf("Scene: %s | heap=%u largest=%u\n",registry[indexNow].name,(unsigned)ESP.getFreeHeap(),(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));}
 // Repeat every hold interval; diagonal tilts cancel the entire pending hold.
 int tiltInput(){
   static int candidate=0;
@@ -38,6 +40,7 @@ void setup(){
   Serial.begin(115200);delay(300);
   Serial.printf("BOOT reset reason=%d (brownout=%d panic=%d task_wdt=%d)\n", int(esp_reset_reason()), int(ESP_RST_BROWNOUT), int(ESP_RST_PANIC), int(ESP_RST_TASK_WDT));
   Serial.flush();
+  otaSafetyBoot();
   displayBegin();
   const uint16_t ok=rgb(100,255,150),warn=rgb(255,180,70),white=rgb(220,220,220);
   bootLine("ECUBE Engine v" ECUBE_VERSION,white);
@@ -56,11 +59,11 @@ void setup(){
   bootLine(imu?"[ OK ] Tilt navigation":"[WARN] Use serial n/p",imu?ok:warn);
   settingsRadioOff();
   Serial.println("WiFi off for animation playback");
-  bootLine("[ OK ] Engine ready",ok);
+  bootLine(otaSafetyRecovery()?"[WARN] OTA safe mode":"[ OK ] Engine ready",otaSafetyRecovery()?warn:ok);
   delay(3000);
   bootSignature();
   Serial.println("n=next, p=previous; front/back tilt 35 deg for 1.5 s (repeat), roll <= 15 deg");
-  selectAnimation(settingsDefault());
+  selectAnimation(otaSafetyRecovery()?0:settingsDefault());
 }
 void loop(){
  static bool suspended=false;static int lastProgress=-2;
@@ -74,10 +77,12 @@ void loop(){
   otaBootProgress(0);settingsInstallReady();delay(10);return;
  }
  int tilt=tiltInput();int change=input();if(!change)change=tilt;
- if(change&&!settingsNetworkBusy())selectAnimation(settingsNext(indexNow,change));
+ if(change&&!settingsNetworkBusy()&&!otaSafetyTrial())selectAnimation(settingsNext(indexNow,change));
  if(leave&&indexNow==SETTINGS_SCENE&&!settingsNetworkBusy())selectAnimation(settingsNext(indexNow,1));
+ if(indexNow==SETTINGS_SCENE||settingsNetworkBusy()||otaSafetyTrial()||otaSafetyRecovery())cycleStarted=millis();
+ else if(!change&&auto_cycle::due(settingsAutoplayMinutes(),millis(),cycleStarted))selectAnimation(settingsAutoplayNext(indexNow));
  settingsDailyCheck(indexNow==SETTINGS_SCENE);
  if(!active){delay(50);return;}if(indexNow==SETTINGS_SCENE){
   // No worker wakeups or continuous DMA on this static page.
   active->snapshot();if(settingsFrameDirty())displayFrame(*active);delay(10);return;
-}uint32_t now=micros();stepDt=min(.1f,(now-prevUs)*1e-6f);prevUs=now;xSemaphoreGive(go);uint32_t t=micros();displayFrame(*active);sumDraw+=micros()-t;xSemaphoreTake(done,portMAX_DELAY);sumUpdate+=updateUs;active->snapshot();++frames;if(frames>=60){uint32_t elapsed=micros()-windowUs;Serial.printf("%s FPS=%.2f update=%.2fms draw=%.2fms heap=%u\n",registry[indexNow].name,frames*1e6f/elapsed,sumUpdate/(frames*1000.f),sumDraw/(frames*1000.f),(unsigned)ESP.getFreeHeap());frames=sumUpdate=sumDraw=0;windowUs=micros();}if(settingsLowHeat()){uint32_t elapsed=micros()-now;if(elapsed<LOW_HEAT_FRAME_US)delay((LOW_HEAT_FRAME_US-elapsed+999)/1000);}delay(1);}
+}uint32_t now=micros();stepDt=min(.1f,(now-prevUs)*1e-6f);prevUs=now;xSemaphoreGive(go);uint32_t t=micros();displayFrame(*active);sumDraw+=micros()-t;if(xSemaphoreTake(done,pdMS_TO_TICKS(5000))!=pdTRUE){Serial.println("Animation worker timeout; restarting safely");ESP.restart();return;}sumUpdate+=updateUs;active->snapshot();otaSafetyFrame();++frames;if(frames>=60){uint32_t elapsed=micros()-windowUs;Serial.printf("%s FPS=%.2f update=%.2fms draw=%.2fms heap=%u\n",registry[indexNow].name,frames*1e6f/elapsed,sumUpdate/(frames*1000.f),sumDraw/(frames*1000.f),(unsigned)ESP.getFreeHeap());frames=sumUpdate=sumDraw=0;windowUs=micros();}if(settingsLowHeat()){uint32_t elapsed=micros()-now;if(elapsed<LOW_HEAT_FRAME_US)delay((LOW_HEAT_FRAME_US-elapsed+999)/1000);}delay(1);}

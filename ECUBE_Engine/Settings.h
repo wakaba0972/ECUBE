@@ -29,3 +29,7 @@ void settingsInstallReady();
 
 // Verify durable settings before any OTA image installation.
 bool settingsEnsurePersisted();
+
+uint16_t settingsAutoplayMinutes();
+int settingsAutoplayNext(int current);
+bool settingsTrialHealthy(); // read-only NVS verification before confirming OTA

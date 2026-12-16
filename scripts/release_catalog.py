@@ -2,9 +2,9 @@
 import argparse, hashlib, json, pathlib, re, subprocess, tempfile
 p=argparse.ArgumentParser();p.add_argument('--source',type=pathlib.Path,required=True);p.add_argument('--index',type=pathlib.Path,required=True);p.add_argument('--bin',type=pathlib.Path,required=True);p.add_argument('--key',type=pathlib.Path,required=True);p.add_argument('--tag',required=True);a=p.parse_args()
 version_header=(a.source/'ECUBE_Engine/Version.h').read_text()
-version=re.search(r'^#define ECUBE_VERSION "(0\.[0-9]+)"$',version_header,re.M).group(1)
+version=re.search(r'^#define ECUBE_VERSION "([0-9]+\.[0-9]+)"$',version_header,re.M).group(1)
 build=int(re.search(r'^#define ECUBE_BUILD (\d+)$',version_header,re.M).group(1))
-if a.tag!='v'+version or version!='0.'+str(build) or build<65: raise SystemExit('Tag/version/build mismatch')
+if a.tag!='v'+version or version!=f'{build//100}.{build%100}' or not 65<=build<=2147483647: raise SystemExit('Tag/version/build mismatch')
 pub=subprocess.check_output(['openssl','pkey','-in',str(a.key),'-pubout']).decode('ascii').strip()
 for root in (a.source,a.index):
     if pub not in (root/'ECUBE_Engine/OtaPublicKey.h').read_text(): raise SystemExit('Signing key must match both tagged and main public key headers')
@@ -21,6 +21,12 @@ with tempfile.TemporaryDirectory() as tmp:
         doc=json.loads(data)
         if any(doc.get(k)!=v for k,v in base.items()): raise SystemExit('Previous catalog incompatible')
         history=doc['versions']
+        previous=2147483648
+        if not isinstance(history,list) or not 1<=len(history)<=20: raise SystemExit('Invalid previous catalog length')
+        for row in history:
+            b=row.get('build'); size=row.get('size'); sha=row.get('sha256')
+            if type(b) is not int or not 65<=b<previous or row.get('version')!=f'{b//100}.{b%100}' or type(size) is not int or not 1<=size<=1966080 or not isinstance(sha,str) or not re.fullmatch('[0-9a-f]{64}',sha): raise SystemExit('Invalid previous catalog entry')
+            previous=b
         if history and build<=max(x['build'] for x in history): raise SystemExit('Release build must increase; never overwrite a released tag')
     history=([entry]+history)[:20]
     for name,rows in [('versions.json',history),('latest.json',[entry])]:

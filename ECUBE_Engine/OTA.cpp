@@ -1,4 +1,5 @@
 #include "OTA.h"
+#include "OtaSafety.h"
 #include "OtaPublicKey.h"
 #include "Version.h"
 #include "NetworkCheck.h"
@@ -104,6 +105,7 @@ bool readIndex(){
  return parseIndex(data.get());
 }
 struct ProgressGuard{~ProgressGuard(){progress=-1;}};
+struct TransferGuard{bool success=false;~TransferGuard(){if(!success)otaSafetyTransferFailed();}};
 struct Writer{esp_ota_handle_t handle=0;bool active=false;~Writer(){if(active)esp_ota_abort(handle);}};
 struct Hash{mbedtls_sha256_context ctx;Hash(){mbedtls_sha256_init(&ctx);}~Hash(){mbedtls_sha256_free(&ctx);}};
 }
@@ -125,6 +127,8 @@ static bool installLatest(const FirmwareEntry& e,bool bootDisplay,char* result,s
  snprintf(result,cap,"Download or verification failed; current firmware retained");
  String url="https://github.com/" ECUBE_GITHUB_REPO "/releases/download/v";url+=e.version;url+="/firmware.bin";
  Http c;int64_t len;if(!openGet(c,url,len)||(len>0&&len!=e.size))return false;
+ if(!otaSafetyBeforeWrite(e.build)){snprintf(result,cap,"OTA recovery journal unavailable; update deferred");return false;}
+ TransferGuard transfer;
  Writer w;if(esp_ota_begin(target,e.size,&w.handle)!=ESP_OK)return false;w.active=true;
  Hash sha;if(mbedtls_sha256_starts(&sha.ctx,0)!=0)return false;
  std::unique_ptr<uint8_t[]> buffer(new(std::nothrow) uint8_t[4096]);if(!buffer)return false;
@@ -139,8 +143,10 @@ static bool installLatest(const FirmwareEntry& e,bool bootDisplay,char* result,s
  if(!esp_http_client_is_complete_data_received(c.h)){char extra;int n=esp_http_client_read(c.h,&extra,1);if(n!=0||!esp_http_client_is_complete_data_received(c.h))return false;}
  c.close();uint8_t hash[32],expected[32];if(mbedtls_sha256_finish(&sha.ctx,hash)!=0||!hexDecode(e.sha256,expected,32)||memcmp(hash,expected,32))return false;
  esp_err_t end=esp_ota_end(w.handle);w.active=false;if(end!=ESP_OK){Serial.printf("OTA image invalid: %s\n",esp_err_to_name(end));return false;}
+ if(!otaSafetyStage(running,target,e.build)){snprintf(result,cap,"Cannot persist OTA trial; current firmware retained");return false;}
  esp_err_t rc=esp_ota_set_boot_partition(target);
- if(rc!=ESP_OK){Serial.printf("OTA boot select: %s\n",esp_err_to_name(rc));return false;}
+ if(rc!=ESP_OK){Serial.printf("OTA boot select: %s\n",esp_err_to_name(rc));otaSafetyCancelStage();return false;}
+ transfer.success=true;
  progress=100;snprintf(result,cap,"Installed v%s; rebooting",e.version);Serial.println(result);return true;
 }
 bool otaUpdateLatest(bool bootDisplay,bool (*prepareInstall)(),bool& installed,char* result,size_t cap){
@@ -148,6 +154,7 @@ bool otaUpdateLatest(bool bootDisplay,bool (*prepareInstall)(),bool& installed,c
  if(!otaRefresh(result,cap))return false;
  const FirmwareEntry latest=entries[0];
  if(latest.build<=ECUBE_BUILD){snprintf(result,cap,latest.build==ECUBE_BUILD?"Firmware up to date (v%s)":"No newer signed release (current v%s)",ECUBE_VERSION);return true;}
+ if(!otaSafetyAllows(latest.build)){snprintf(result,cap,"OTA blocked by safety journal; publish a newer build");return false;}
  if(!settingsEnsurePersisted()){snprintf(result,cap,"NVS settings verification failed; update deferred");return false;}
  if(prepareInstall&&!prepareInstall()){snprintf(result,cap,"Cannot safely pause animation; update deferred");return false;}
  if(bootDisplay)bootLine("[INFO] Downloading firmware",rgb(100,255,150));

@@ -36,13 +36,15 @@ const char* esp_err_to_name(int){return "mock";}
 '''
 main=r'''
 template<class T> void put(const char* ns,const char* key,const T& v){Preferences p;assert(p.begin(ns,false));assert(p.putBytes(key,&v,sizeof v)==sizeof v);p.end();}
-void reset(){store.clear();cfg=Config{};failWrites=false;writes=0;}
+void reset(){store.clear();cfg=Config{};autoplayMinutes=0;failWrites=false;writes=0;}
 void checkWifi(const char* s,const char* p){assert(!strcmp(cfg.ssid,s));assert(!strcmp(cfg.pass,p));}
 int main(){
- reset();assert(!settingsLoad());assert(writes==0);
+ reset();assert(!settingsLoad());assert(writes==0);assert(settingsAutoplayMinutes()==0);
  Config c{};strcpy(c.ssid,"TestNet");strcpy(c.pass,"testpassword");c.brightness=42;c.lowHeat=1;c.first=3;c.order[0]=3;c.order[3]=0;
  put("ecube","cfg8",c);assert(settingsLoad());checkWifi("TestNet","testpassword");assert(cfg.first==3&&cfg.brightness==42&&cfg.lowHeat==1&&cfg.order[0]==3);
- assert(store[WIFI_NS][WIFI_KEY].size()==102);int before=writes;assert(settingsEnsurePersisted());assert(writes==before);cfg=Config{};assert(settingsLoad());assert(cfg.brightness==42&&cfg.first==3);checkWifi("TestNet","testpassword");assert(writes==before);
+ assert(store[WIFI_NS][WIFI_KEY].size()==102);int before=writes;assert(settingsEnsurePersisted());assert(writes==before);cfg=Config{};assert(settingsLoad());assert(cfg.brightness==42&&cfg.first==3);checkWifi("TestNet","testpassword");assert(writes==before);assert(settingsTrialHealthy());
+ uint16_t minutes=3600;assert(persistVerified("ecube","cycle1",minutes));assert(settingsLoad());assert(settingsAutoplayMinutes()==3600);assert(settingsAutoplayNext(3)==1);assert(settingsTrialHealthy());
+ minutes=3601;put("ecube","cycle1",minutes);assert(settingsLoad());assert(settingsAutoplayMinutes()==0);
  // Simulated damaged scene order still preserves Wi-Fi and brightness.
  reset();c.order[0]=1;c.order[1]=1;put("ecube","cfg8",c);assert(settingsLoad());checkWifi("TestNet","testpassword");assert(cfg.brightness==42&&cfg.first==0);assert(valid(cfg));
  // Stable Wi-Fi survives missing/corrupt animation blob.
@@ -62,6 +64,6 @@ import subprocess, tempfile, os
 with tempfile.TemporaryDirectory() as temp:
     cpp=Path(temp)/'test_settings.cpp'
     exe=Path(temp)/('test_settings.exe' if os.name=='nt' else 'test_settings')
-    cpp.write_text(header+chunks[0]+'\nConfig cfg;\n'+chunks[1]+chunks[2]+main)
+    cpp.write_text('#include "'+(p/'ECUBE_Engine/AutoCycle.h').as_posix()+'"\n'+header+chunks[0]+'\nConfig cfg;\n'+chunks[1]+chunks[2]+main)
     subprocess.run(['g++','-std=c++11','-Wall','-Wextra',str(cpp),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)

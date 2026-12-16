@@ -10,6 +10,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Host regression tests
+        run: |
+          python scripts/test_ota_version.py
+          python scripts/test_release_catalog.py
+          python scripts/test_ota_safety.py
+          python scripts/test_nvs_settings.py
+          g++ -std=c++11 scripts/test_autocycle.cpp -o /tmp/ecube-cycle && /tmp/ecube-cycle
+          g++ -std=c++11 scripts/test_ota_schedule.cpp -o /tmp/ecube-schedule && /tmp/ecube-schedule
       - uses: arduino/setup-arduino-cli@v2
       - name: Install ESP32 core
         run: |
