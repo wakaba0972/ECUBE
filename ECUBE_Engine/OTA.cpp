@@ -64,7 +64,7 @@ bool hexDecode(const char* s,uint8_t* out,size_t n){if(!s||strlen(s)!=n*2)return
 const char* str(cJSON* x,const char* k){cJSON* v=cJSON_GetObjectItemCaseSensitive(x,k);return cJSON_IsString(v)?v->valuestring:nullptr;}
 bool number(cJSON* x,const char* k,uint32_t& n){cJSON* v=cJSON_GetObjectItemCaseSensitive(x,k);if(!cJSON_IsNumber(v)||!std::isfinite(v->valuedouble)||v->valuedouble<0||v->valuedouble>2147483647||floor(v->valuedouble)!=v->valuedouble)return false;n=(uint32_t)v->valuedouble;return true;}
 bool eq(const char* a,const char* b){return a&&strcmp(a,b)==0;}
-bool versionValid(const char* s,uint32_t build){char expected[24];snprintf(expected,sizeof expected,"0.%lu",(unsigned long)build);return eq(s,expected);}
+bool versionValid(const char* s,uint32_t build){char expected[24];snprintf(expected,sizeof expected,"%lu.%lu",(unsigned long)(build/100),(unsigned long)(build%100));return eq(s,expected);}
 using Json=std::unique_ptr<cJSON,decltype(&cJSON_Delete)>;
 bool verify(const char* payload,const char* signature){
  if(!otaKeyReady()||!payload||!signature)return false;

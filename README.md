@@ -113,3 +113,11 @@ Router credentials are stored in the fixed `ecube-net/wifi1` record (102 bytes, 
 
 Both records are in the same physical NVS partition: this protects against settings layout/validation failures, not erasure of that partition. The exact reason for the v0.70 loss is not yet known. If credentials are already missing, restore them in Web settings. To test preservation by the fixed installer, run v0.71 with saved credentials, then OTA to a newer test build. Disable Erase All Flash for USB flashing. Verify settings after reboot. Host mock-NVS tests and ESP32 hardware tests are distinct; hardware migration is not yet verified.
   
+
+### v0.75 OTA compatibility bridge (native C++)
+
+This release changes only the firmware version/build and the OTA version parser in the firmware. It uses `major = build / 100` and `minor = build % 100`, matching the Lua branch: build 75 is `0.75`, build 100 is `1.0`, and build 101 is `1.1`. Existing 0.xx versions remain compatible. Signature, digest, hardware, partition, and strictly increasing build checks are unchanged.
+
+Publish `v0.75` on `main` using the existing signed release workflow. Confirm that every deployed v0.74 (or older compatible) device has installed v0.75 before publishing a signed catalog containing any build >= 100. Old firmware rejects the entire catalog if even one entry has a 1.x version; retaining v0.75 in that same catalog does not make it discoverable by the old parser. Devices that miss the bridge require USB recovery or a separately planned legacy-compatible OTA feed. When merging `lua-dev`, preserve the newest signed `main` catalog and public key; let the release workflow generate new signed catalogs. Do not hand-edit signed JSON or reuse release tags. No downgrade is enabled by this change.
+
+Host regression: `python scripts/test_ota_version.py` (requires g++). ESP32 compilation, slot size and OTA installation still require CI/device verification.
