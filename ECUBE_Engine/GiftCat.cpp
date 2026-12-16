@@ -18,11 +18,12 @@ class GiftDog final:public Animation{
  uint8_t glyphMask[94][CW*CH]{};
 
  V sphere[7][13];
- float age=0,ca=1,sa=0,bob=0;
+ float age=0,ca=1,sa=0,bob=0,petAge=10.f; uint32_t petSeed=0;
+ float ambientAge=0.f; uint32_t ambientSeed=0;
  P projected(V p)const{
   float x=ca*p.x-sa*p.z,z=sa*p.x+ca*p.z;
   float d=12.f+z, y=p.y+bob;
-  return {40.f+91.f*x/d,30.f-76.f*(y+.15f*z)/d,32768.f/d};
+  return {40.f+119.f*x/d,30.f-99.f*(y+.15f*z)/d,32768.f/d};
  }
  void write(int x,int y,float q,char ch,uint16_t color){if(x<0||x>=NX||y<0||y>=NY||q<=0||q>65535)return;int i=y*NX+x;uint16_t d=uint16_t(q);if(d<=depth[i])return;depth[i]=d;live[i]={color,uint8_t(ch)};}
  void put(V v,char c,uint16_t col){P p=projected(v);if(p.x>=0&&p.x<NX&&p.y>=0&&p.y<NY)write(int(p.x),int(p.y),p.q,c,col);}
@@ -94,7 +95,7 @@ class GiftDog final:public Animation{
      ball(h(x+sign*.12f,.76f,.04f),{.16f,.23f,.19f},ear,'#',tilt+sign*.48f);
      ball(h(x,.52f,-.10f),{.10f,.23f,.055f},rgb(153,104,119),'+',tilt-sign*.30f);
      // Relaxed, half-closed smiling eyes; occasional soft blink.
-     float blink=fmodf(t+1.1f,4.2f),eh=blink<.23f?.025f:.075f+.025f*sinf(t*1.7f);
+     float blink=fmodf(t+1.1f,4.2f),eh=(petAge<.85f||blink<.23f)?.025f:.075f+.025f*sinf(t*1.7f);
      ball(h(sign*.43f,.16f,-.66f),{.19f,eh,.11f},dark,'@',tilt+sign*.15f);
      if(eh>.06f)put(h(sign*.43f-.035f,.19f,-.78f),'.',cream);
      ball(h(sign*.24f,-.23f,-.76f),{.34f,.24f,.47f},cream,'#',tilt);
@@ -108,15 +109,42 @@ class GiftDog final:public Animation{
    for(int i=0;i<24;++i){float a=i*TAU/24,b=(i+1)*TAU/24;face({.61f*cosf(a),y-.68f,z+.57f*sinf(a)},{.61f*cosf(b),y-.68f,z+.57f*sinf(b)},{.65f*cosf(b),y-.92f,z+.61f*sinf(b)},{.65f*cosf(a),y-.92f,z+.61f*sinf(a)},collar,'=');}
    ball({0,y-1.00f,z-.76f},{.17f,.20f,.075f},gold,'o');
  }
+ void heart(int x,int y,int size,float u,uint32_t seed,float q){
+   static const char* shapes[3][5]={{"o o","ooo"," o ","",""},{"oo oo","ooooo"," ooo ","  o  ",""},{" oo oo ","ooooooo"," ooooo ","  ooo  ","   o   "}};
+   int w=2*size+1,h=size+2;
+   float f=fminf(1.f,fminf(u*12,(1-u)*5));
+   uint16_t c=shade(rgb(255,85+int(unit(seed+8)*95),150+int(unit(seed+9)*65)),f);
+   for(int j=0;j<h;++j)for(int k=0;k<w;++k)if(shapes[size-1][j][k]!=' ')write(x+k-w/2,y+j,q,'o',c);
+ }
  void raster(){
    memset(live,0,sizeof live);memset(depth,0,sizeof depth);
    float t=age,angle=.25f+.15f*sinf(t*.62f);ca=cosf(angle);sa=sinf(angle);bob=0;
    for(int i=0;i<45;++i)write(hash(i+13)%NX,hash(i+231)%NY,10,i%11==0?'*':'.',rgb(49,45,66));
    for(int x=17;x<65;++x)for(int y=47;y<54;++y)if((x+y*3)%5==0)write(x,y,20,'.',rgb(63,53,78));
    dog(t);
-   // Floating hearts with a recognizable two-lobe outline, outside the silhouette.
-   static const char* shape[]={" oo oo ","ooooooo"," ooooo ","  ooo  ","   o   "};
-   for(int i=0;i<6;++i){float u=wrap(t*.20f+i/6.f,1.f);int x=(i%2?65:9)+int(3*sinf(u*5+i)),y=43-int(u*34);float f=fminf(1.f,fminf(u*8,(1-u)*7));uint16_t c=shade(rgb(255,105+int(45*(1-u)),165),f);for(int j=0;j<5;++j)for(int k=0;k<7;++k)if(shape[j][k]!=' ')write(x+k-3,y+j,6000,shape[j][k],c);}
+   // One ambient heart every 1.5 seconds; lasts 2.4 seconds, at most two alive.
+   for(int i=0;i<2;++i){
+     if(ambientSeed<=uint32_t(i))continue;
+     uint32_t seed=(ambientSeed-uint32_t(i))*193u+17u;
+     float u=(ambientAge+1.5f*i)/2.4f;
+     if(u>=1.f)continue;
+     float side=(ambientSeed-uint32_t(i))%2?1.f:-1.f;
+     int x=int(40+side*(22+unit(seed)*8+3*u)+2*sinf(u*4));
+     int y=int(40+unit(seed+1)*8-27*u);
+     heart(x,y,1+int(unit(seed+7)*2.99f),u,seed,5000);
+   }
+   // One burst per pet; screen-space particles spread outward, rise and fade.
+   if(petAge<2.8f)for(int i=0;i<20;++i){
+     uint32_t seed=petSeed*101u+i*17u;
+     float u=(petAge-unit(seed+1)*.32f)/(1.65f+unit(seed+2)*.75f);
+     if(u<0||u>=1)continue;
+     float side=i%2?1.f:-1.f;
+     int x=int(40+side*(11+unit(seed+3)*13+u*(9+unit(seed+4)*9))+2*sinf(u*5+i));
+     int y=int(32+unit(seed+5)*16-u*(24+unit(seed+6)*16));
+     int size=1+int(unit(seed+7)*2.99f); // 3x3, 5x4, 7x5 ASCII hearts
+     heart(x,y,size,u,seed,6000);
+
+   }
  }
  public:
  bool begin()override{
@@ -138,7 +166,8 @@ class GiftDog final:public Animation{
 
    raster();return true;
  }
- void update(float dt)override{age=fmodf(age+dt,210.f);raster();}
+ void pet()override{petAge=0;++petSeed;}
+ void update(float dt)override{petAge=fminf(10.f,petAge+dt);ambientAge+=dt;while(ambientAge>=1.5f){ambientAge-=1.5f;++ambientSeed;}age=fmodf(age+dt,210.f);raster();}
  void snapshot()override{memcpy(view,live,sizeof view);}
  void renderStrip(uint16_t* out,int y)override{
    memset(out,0,LCD_W*STRIP*sizeof(uint16_t));

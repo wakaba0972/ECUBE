@@ -89,7 +89,27 @@ int main(){verifyScreen();
  auto catFrame=[&](){Frame f{};for(int y=0;y<LCD_H;y+=STRIP){std::array<uint16_t,LCD_W*STRIP+2> strip{};strip.front()=0x1234;strip.back()=0x9876;cat->renderStrip(strip.data()+1,y);assert(strip.front()==0x1234&&strip.back()==0x9876);std::copy(strip.begin()+1,strip.end()-1,f.begin()+y*LCD_W);}return f;};
  Frame previous=catFrame();int changed=0;
  for(int i=0;i<160;++i){cat->update(.1f);assert(catFrame()==previous);cat->snapshot();Frame next=catFrame();if(next!=previous)++changed;previous=next;}
- assert(changed>100);delete cat;puts("Gift Dog animation: full loop, snapshot isolation and strip bounds passed");
+ assert(changed>100);
+ auto pink=[](const Frame& f){return std::count_if(f.begin(),f.end(),[](uint16_t c){return (c>>11)>10&&(c&31)>6&&int(c>>11)*2>int((c>>5)&63)+8;});};
+ // Compare petting with an identical unpetted animation at the same time.
+ Animation* control=makeGiftDog();assert(control&&control->begin());
+ for(int i=0;i<160;++i)control->update(.1f);
+ auto petFrame=catFrame; // snapshot must not change until published
+ cat->pet();assert(petFrame()==previous);
+ for(int i=0;i<6;++i){cat->update(.1f);control->update(.1f);}
+ cat->snapshot();Frame burst=catFrame();
+ Animation* saved=cat;cat=control;cat->snapshot();Frame idle=catFrame();cat=saved;
+ assert(pink(burst)>pink(idle)+50);
+ for(int i=0;i<30;++i){cat->update(.1f);control->update(.1f);}
+ cat->snapshot();Frame after=catFrame();cat=control;cat->snapshot();assert(after==catFrame());cat=saved;
+ delete control;
+ // At a fixed pose, compare the outer pink pixels before and after first spawn.
+ Animation* fresh=makeGiftDog();assert(fresh&&fresh->begin());cat=fresh;
+ auto outerPink=[](const Frame& f){int n=0;for(int y=0;y<240;++y)for(int x=0;x<240;++x){if(x>65&&x<175)continue;uint16_t c=f[y*240+x];if((c>>11)>10&&(c&31)>6&&int(c>>11)*2>int((c>>5)&63)+8)++n;}return n;};
+ fresh->update(1.49f);fresh->snapshot();assert(outerPink(catFrame())==0);
+ fresh->update(.35f);fresh->snapshot();assert(outerPink(catFrame())>0);
+ delete fresh;cat=saved;
+ delete cat;puts("Gift Dog animation: full loop, snapshot isolation and strip bounds passed");
  puts("Cover Flow renderer: seven covers, both directions, reordered slots, zoom, determinism and strip bounds passed");
 }
 ''')
