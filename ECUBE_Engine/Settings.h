@@ -1,9 +1,9 @@
 #pragma once
 #include "Animation.h"
-constexpr int SCENE_COUNT=5, SETTINGS_SCENE=SCENE_COUNT;
+constexpr int SCENE_COUNT=6, SETTINGS_SCENE=SCENE_COUNT;
 extern const char* const sceneNames[SCENE_COUNT];
 bool settingsLoad();
-int settingsDefault();
+int settingsFirstApp();
 int settingsNext(int current,int delta);
 Animation* makeSettings();
 bool settingsService(); // true requests next scene
@@ -17,13 +17,16 @@ bool aquariumIMUReady();
 void bootSignature();
 
 void settingsApplyPower();
+void settingsApplyMenuBrightness();
 bool settingsLowHeat();
 
-void settingsBootCheck();
+void settingsBootCheck(bool resumePending=false);
 
 bool settingsNetworkBusy();
+bool settingsNavigationLocked();
 
-void settingsDailyCheck(bool settingsScene);
+void settingsDailyCheck(int currentScene);
+void settingsSkipNextAutoCheck();
 bool settingsInstallRequested();
 void settingsInstallReady();
 

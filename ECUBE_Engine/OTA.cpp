@@ -1,5 +1,6 @@
 #include "OTA.h"
 #include "OtaSafety.h"
+#include "OtaResume.h"
 #include "OtaPublicKey.h"
 #include "Version.h"
 #include "NetworkCheck.h"
@@ -144,8 +145,9 @@ static bool installLatest(const FirmwareEntry& e,bool bootDisplay,char* result,s
  c.close();uint8_t hash[32],expected[32];if(mbedtls_sha256_finish(&sha.ctx,hash)!=0||!hexDecode(e.sha256,expected,32)||memcmp(hash,expected,32))return false;
  esp_err_t end=esp_ota_end(w.handle);w.active=false;if(end!=ESP_OK){Serial.printf("OTA image invalid: %s\n",esp_err_to_name(end));return false;}
  if(!otaSafetyStage(running,target,e.build)){snprintf(result,cap,"Cannot persist OTA trial; current firmware retained");return false;}
+ if(!otaResumeStage(e.build,target->address)){otaSafetyCancelStage();otaResumeClear();snprintf(result,cap,"Cannot persist OTA scene handoff; current firmware retained");return false;}
  esp_err_t rc=esp_ota_set_boot_partition(target);
- if(rc!=ESP_OK){Serial.printf("OTA boot select: %s\n",esp_err_to_name(rc));otaSafetyCancelStage();return false;}
+ if(rc!=ESP_OK){Serial.printf("OTA boot select: %s\n",esp_err_to_name(rc));otaSafetyCancelStage();otaResumeClear();return false;}
  transfer.success=true;
  progress=100;snprintf(result,cap,"Installed v%s; rebooting",e.version);Serial.println(result);return true;
 }

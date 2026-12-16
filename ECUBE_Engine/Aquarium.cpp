@@ -375,3 +375,6 @@ bool aquariumIMUPoll(float& pitchDeg, float& rollDeg){
 }
 
 bool aquariumIMUReady(){return imuOK&&referenced;}
+
+// Bias-corrected short-term yaw rate, sampled by aquariumIMUPoll on loop owner.
+float aquariumIMUYawRate(){return lastGyro[vertical()]-gyroBias[vertical()];}

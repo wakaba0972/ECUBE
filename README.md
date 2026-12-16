@@ -1,4 +1,4 @@
-# ECUBE Engine v0.66 — signed OTA preview
+# ECUBE Engine v0.81 — Gift Cat
 
 Target: ESP32-PICO-D4 / 4 MiB Flash, Arduino ESP32 3.3.12, 2 x 1,966,080-byte app slots. Existing animations, clock fallback, DNS policy, NVS configuration, and official SDK CA bundle preserved. No external library installation expected. ESP32 compile and hardware testing are still required.
 
@@ -37,7 +37,7 @@ If remote already has commits, clone it and copy the source into that working tr
 
 ## 3. Web management
 
-Enter the second scene, wait 3 seconds. NEW: the `ECUBE` AP is WPA2-protected with the fixed eight-digit password `12345678` displayed on the third line. The IP remains 192.168.4.1; ignore any saved open-network profile and reconnect. This fixed password is a convenience measure, not a strong secret (it is public in source); nearby users who know it can access local settings. Router credentials remain in NVS. Firmware tab shows current/latest signed version, status and progress, with only **Update to Latest** (a fresh check and installation if newer). Historical selection, downgrade, and auto-update preferences are removed; an existing `ota_auto=false` is ignored. The button remains available after an up-to-date check because a new release may appear later. AP-only access, form token, AP+STA and tilt/idle locking remain in place. After installation the device restarts.
+Exit the running app by tilting forward for 0.4 s, choose WiFi Settings in Cover Flow, then tilt backward for 0.4 s to open it. Wait 3 seconds. NEW: the `ECUBE` AP is WPA2-protected with the fixed eight-digit password `12345678` displayed on the third line. The IP remains 192.168.4.1; ignore any saved open-network profile and reconnect. This fixed password is a convenience measure, not a strong secret (it is public in source); nearby users who know it can access local settings. Router credentials remain in NVS. Firmware tab shows current/latest signed version, status and progress, with only **Update to Latest** (a fresh check and installation if newer). Historical selection, downgrade, and auto-update preferences are removed; an existing `ota_auto=false` is ignored. The button remains available after an up-to-date check because a new release may appear later. AP and directly connected router-subnet access are allowed without a Web password; POST form token, AP+STA and tilt/idle locking remain in place. After installation the device restarts.
 
 Automatic checks run on every boot and at Taiwan midnight (UTC+8). If the midnight check fails, retry once at 00:05, then wait until the next midnight. A failed boot check also gets one retry five minutes after completion, unless the regular midnight check or its 00:05 retry comes first. Each connection attempt uses saved router credentials and a 15 s connection timeout. HTTP Date is attempted on every connected check, with running time/NTP/saved time as TLS bootstrap fallbacks; verified HTTPS Date refreshes the clock. With no usable clock, retry once five minutes after the boot check starts, then every 24 hours with a single five-minute retry until synchronized. No saved SSID means no network attempt. Busy network/Web jobs defer scheduled checks until safe. During scheduled checks, animations keep rendering; once a newer signed release is confirmed, the loop frees the active animation at a frame boundary and displays OTA progress. A failed installation recreates the scene (its simulation state restarts). Wi-Fi is turned off after standalone checks; active settings AP is retained. Manual checks do not consume the daily retry allowance. Serial logs show the next Taiwan deadline or relative uptime.
 
@@ -90,7 +90,7 @@ smoke and depth-layered swirling snowfall, in a red and gold pedestal. Uses
 60 x 40 ASCII cells and the existing mirrored strip renderer. The scene is
 precomposed at entry, with a compact per-cell depth field for moving flakes.
 New settings schema cfg6 appends scene ID 6 and migrates cfg5, preserving the
-previous order, boot default, credentials, brightness and power mode. Wi-Fi
+previous order, legacy boot field, credentials, brightness and power mode. Wi-Fi
 remains page 2. Version.h is unchanged; bump it before publishing a new release.
 Host animation test passed; ESP32 compilation and actual visual/FPS tests pending.
 
@@ -125,3 +125,40 @@ Host regression: `python scripts/test_ota_version.py` (requires g++). ESP32 comp
 ### v0.76 — OTA safety and auto rotation
 
 Native C++ animations unchanged. Set **Automatic rotation** in the Animation pages tab: 0 (off, default) or 1–3600 whole minutes. Rotation follows the configured order, skips Wi-Fi Settings, and restarts its timer after manual changes or maintenance. `ecube/cycle1` is independent of cfg8. See `docs/OTA_SAFETY.md` for rollout, rollback limitations, and device tests. The release workflow now accepts canonical tags across major versions and verifies the tagged commit is on main.
+
+### v0.77 — LAN settings access
+While Wi-Fi Settings is active, AP and same-subnet STA HTTP access are enabled without a Web password. Both IP addresses are shown on the display and Web pages. Valid HTTP requests refresh the existing 30-second idle timer; normal animation playback still disables Wi-Fi. Anyone on the permitted subnet can change settings or initiate signed firmware operations. Do not port-forward the Web server.
+
+### v0.78 — Unified Web idle timeout
+
+All management pages send an immediate heartbeat and repeat every 5 seconds over either AP or STA. Authorized HTTP activity resets one 60-second idle timer; simply remaining associated with the AP no longer prevents exit. Active network jobs suspend the timeout and restart the grace period when finished. No Web login/password is added; existing subnet checks, AP password and POST token remain. Mobile browsers may suspend background timers, so keep the page foregrounded for reliable connectivity. Normal animation playback still turns Wi-Fi off.
+
+
+### v0.79 — Automatic OTA in Wi-Fi Settings and scene restoration
+
+All OTA reboots show the existing Linux-style boot status screen and the full ECUBE title/credit animation before selecting the restored or default scene. The OTA health gate still applies when restoring Wi-Fi Settings.
+
+After entering Wi-Fi Settings, once STA obtains an IP address, one automatic signed firmware check starts (per visit). A newer eligible firmware is installed automatically. Existing boot/midnight checks and the 00:05 retry remain. The 60-second Web idle timer is paused during the network job. A successful Settings check also satisfies the scheduled check and refreshes the next daily deadline. A fresh Settings visit can check again; the page restored just after an OTA skips its redundant entry check. Manual checks remain available.
+
+Before a successful runtime OTA selects the next boot slot, `ecube-ota/resume1` records the permanent string App ID, launcher/app mode, target build and slot. The next compatible firmware restores that scene, not the normal Cover Flow startup. The scene starts from its initial state; internal animation state is not serialized. For Wi-Fi Settings, play the normal boot animation until the existing OTA health trial succeeds (at least 30 seconds and 60 frames), then reopen Settings and reconnect AP/STA. This preserves the rendering health check. The usual 60-second idle exit applies after restoration. Cold-boot OTA still uses the normal Cover Flow startup. A failed transfer or stale handoff does not redirect a normal boot. This is a forward-looking feature: v0.78 cannot record the scene when it installs v0.79. Test with v0.79 as the installing firmware and a newer compatible build.
+
+See `docs/OTA_SCENE_RESUME.md` for implementation and device test instructions.
+
+
+## v0.80 — Cover Flow launcher and app gestures
+
+- Ordinary boot always opens Cover Flow at the first configured app. Tilt forward 25 degrees for 400 ms to return to Cover Flow.
+- Tilt left/right by at least 16 degrees for 400 ms to browse; keep holding to repeat every 400 ms. There is no additional gesture cooldown. Tilt backward by at least 25 degrees for 400 ms to open the selected app. Return to upright after a mode transition to re-arm input. Pitch/roll gating rejects diagonal tilts. Direction signs are in `Gesture.h` and require hardware verification.
+- Serial: `m` opens the menu, `n`/`p` browse (also open menu from an app), `e` opens the selected app. The existing optional physical button opens/exits the selected app. No new button or sensor required.
+- Six static multicolor pixel-art covers with separated frames follow the configured Web order; Settings remains in its existing position. Covers slide with exponential easing. Opening expands the selected cover; returning shrinks it into the carousel, with a 240 ms eased cover-only transition. The live app framebuffer is not captured. Only the active app or the menu is allocated; the existing 16-row DMA strips and mirrored glyph renderer are reused.
+- Exiting an app frees it after its worker and DMA complete. The menu retains the selected app. Returning to a running app starts its animation afresh. Settings idle/error exits return to the menu. At 0% configured brightness the menu uses a temporary 15% recovery brightness, restored when an app opens.
+- Auto rotation keeps its original behavior inside animations and is paused in Cover Flow and Settings. OTA jobs and health trials lock gesture navigation. Successful OTA still plays the complete Linux status and ECUBE title sequence; restore the selected menu card only after health confirmation, or restore the original app/Settings as before. Resume scene IDs 0–5 are unchanged; 6–11 represent menu selection of the corresponding app. Future firmware must preserve this mapping.
+- Host tests: `python scripts/test_coverflow.py`, `g++ -std=c++11 scripts/test_gesture.cpp -o gesture-test`, and the existing regressions. Hardware compile, tilt orientation, rendering speed, optical appearance and OTA reboot are not yet verified. Preserve the real repo's current signed `ota/` catalog and public key when applying the patch. Confirm that v0.80 is unused before tagging.
+
+### Cover Flow follow-up
+Wi-Fi Settings displays RUNNING... while starting/connecting, CHECKING OTA... during the automatic check, then AP/STA addresses; navigation is locked until the startup/check finishes. Last App persistence is removed; legacy records are ignored and left untouched. OTA handoff remains independent and requires stable scene IDs.
+
+**v0.80 stable OTA IDs:** `AppIds.h` defines the permanent IDs and generates the native registry. Never reuse an ID. A removed app falls back to Cover Flow with the first configured app highlighted. Legacy 16-byte numeric resume records are intentionally discarded, so the first update from a numeric-record installer opens Cover Flow. The new 48-byte record uses the same NVS key with new magic; existing trial1 and cfg8 layouts are unchanged. This change does not make other index-based settings or renderers dynamically reorderable; update those separately when changing the app registry.
+
+## v0.81 — Gift Cat
+Native C++ 3D ASCII gift-box/cat animation, 15-second loop, permanent ID `gift_cat`, Cover Flow icon and Web order support. Six animations plus Settings. `cfg9` appends the new animation to the migrated `cfg8` order; cfg8 is retained for rollback, and the first OTA trial accepts a verified equivalent cfg8 record. Ordinary boot still opens Cover Flow. Preserve the live signed catalog and OTA public key. Host tests cover the cat loop and strip safety, not ESP32 FPS or physical display.

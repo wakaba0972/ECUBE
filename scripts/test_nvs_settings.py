@@ -2,7 +2,7 @@ from pathlib import Path
 p=Path(__file__).resolve().parents[1]
 s=(p/'ECUBE_Engine/Settings.cpp').read_text()
 # Extract actual persistence and migration code into a host harness.
-chunks=[s[s.index('struct LegacyConfig'):s.index('Config cfg;')],s[s.index('bool valid(const Config&'):s.index('bool authorized()')],s[s.index('// Old registry IDs:'):s.index('int settingsDefault()')]]
+chunks=[s[s.index('struct LegacyConfig'):s.index('Config cfg;')],s[s.index('bool valid(const Config&'):s.index('bool authorized()')],s[s.index('// Old registry IDs:'):s.index('int settingsFirstApp()')]]
 header=r'''#include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -11,7 +11,7 @@ header=r'''#include <cassert>
 #include <vector>
 #include <string>
 using std::size_t;
-constexpr int SCENE_COUNT=5;
+constexpr int SCENE_COUNT=6;
 struct Log {template<class... A> void printf(const char*,A...){} void println(const char*){}} Serial;
 size_t strlcpy(char* dst,const char* src,size_t n){size_t len=strlen(src);if(n){size_t copy=len<n?len:n-1;memcpy(dst,src,copy);dst[copy]=0;}return len;}
 using Blob=std::vector<uint8_t>;
@@ -40,15 +40,19 @@ void reset(){store.clear();cfg=Config{};autoplayMinutes=0;failWrites=false;write
 void checkWifi(const char* s,const char* p){assert(!strcmp(cfg.ssid,s));assert(!strcmp(cfg.pass,p));}
 int main(){
  reset();assert(!settingsLoad());assert(writes==0);assert(settingsAutoplayMinutes()==0);
+
+ uint8_t obsolete=2;put("ecube","lastapp1",obsolete);int oldWrites=writes;settingsLoad();assert(writes==oldWrites);assert(store["ecube"]["lastapp1"][0]==obsolete);reset();
  Config c{};strcpy(c.ssid,"TestNet");strcpy(c.pass,"testpassword");c.brightness=42;c.lowHeat=1;c.first=3;c.order[0]=3;c.order[3]=0;
- put("ecube","cfg8",c);assert(settingsLoad());checkWifi("TestNet","testpassword");assert(cfg.first==3&&cfg.brightness==42&&cfg.lowHeat==1&&cfg.order[0]==3);
+ put("ecube","cfg9",c);assert(settingsLoad());checkWifi("TestNet","testpassword");assert(cfg.first==3&&cfg.brightness==42&&cfg.lowHeat==1&&cfg.order[0]==3);
  assert(store[WIFI_NS][WIFI_KEY].size()==102);int before=writes;assert(settingsEnsurePersisted());assert(writes==before);cfg=Config{};assert(settingsLoad());assert(cfg.brightness==42&&cfg.first==3);checkWifi("TestNet","testpassword");assert(writes==before);assert(settingsTrialHealthy());
  uint16_t minutes=3600;assert(persistVerified("ecube","cycle1",minutes));assert(settingsLoad());assert(settingsAutoplayMinutes()==3600);assert(settingsAutoplayNext(3)==1);assert(settingsTrialHealthy());
  minutes=3601;put("ecube","cycle1",minutes);assert(settingsLoad());assert(settingsAutoplayMinutes()==0);
  // Simulated damaged scene order still preserves Wi-Fi and brightness.
- reset();c.order[0]=1;c.order[1]=1;put("ecube","cfg8",c);assert(settingsLoad());checkWifi("TestNet","testpassword");assert(cfg.brightness==42&&cfg.first==0);assert(valid(cfg));
+ reset();c.order[0]=1;c.order[1]=1;put("ecube","cfg9",c);assert(settingsLoad());checkWifi("TestNet","testpassword");assert(cfg.brightness==42&&cfg.first==0);assert(valid(cfg));
  // Stable Wi-Fi survives missing/corrupt animation blob.
- store["ecube"].erase("cfg8");cfg=Config{};assert(settingsLoad());checkWifi("TestNet","testpassword");
+ store["ecube"].erase("cfg9");cfg=Config{};assert(settingsLoad());checkWifi("TestNet","testpassword");
+ // Upgrade from five-animation cfg8 without writing during the OTA trial.
+ reset();ConfigV8 v8{};for(int i=0;i<5;++i)v8.order[i]=4-i;v8.first=4;v8.mask=31;v8.brightness=42;v8.lowHeat=1;strcpy(v8.ssid,"OldNet");strcpy(v8.pass,"oldpassword");put("ecube","cfg8",v8);assert(settingsLoad());assert(cfg.order[0]==4&&cfg.order[5]==5&&cfg.brightness==42);assert(settingsTrialHealthy());assert(settingsEnsurePersisted());assert(store["ecube"]["cfg8"].size()==107);assert(settingsTrialHealthy());
  // Legacy cfg7 migration and future independent record.
  reset();ConfigV7 old{};old.order[0]=2;old.order[1]=0;old.order[2]=1;old.order[3]=3;old.first=2;old.mask=15;old.brightness=25;old.lowHeat=1;strcpy(old.ssid,"Legacy");strcpy(old.pass,"password");put("ecube","cfg7",old);assert(settingsLoad());checkWifi("Legacy","password");assert(cfg.first==2&&cfg.order[0]==2&&cfg.order[4]==4&&cfg.brightness==25);
  // Corrupted CRC triggers fallback to legacy record.

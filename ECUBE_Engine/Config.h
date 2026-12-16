@@ -17,12 +17,9 @@ constexpr float AQUARIUM_IMU_TAU=.065f;
 // Navigation uses the other plane (XZ) independently of aquarium roll (YZ).
 constexpr int NAV_IMU_X_AXIS=0;
 constexpr float NAV_IMU_SIGN=1.f;
-// Positive corrected pitch selects previous; verify physical front/back on hardware.
-constexpr float NAV_TILT_DEG=35.f, NAV_MAX_ROLL_DEG=15.f;
-constexpr unsigned long NAV_HOLD_MS=1500;
-constexpr int NAV_POSITIVE_CHANGE=-1;
+// Cover Flow gesture timing and physical direction signs are in Gesture.h.
 
-constexpr uint32_t SETTINGS_AP_IDLE_MS=30000;
+constexpr uint32_t SETTINGS_AP_IDLE_MS=60000;
 constexpr uint32_t SETTINGS_AP_ERROR_MS=2000;
 
 constexpr uint32_t SETTINGS_AP_START_MS=3000;

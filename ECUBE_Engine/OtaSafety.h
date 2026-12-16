@@ -14,3 +14,5 @@ void otaSafetyCancelStage();
 bool otaSafetyCanRollback();
 bool otaSafetyManualRollback(); // selects previous slot; caller responds then restarts
 String otaSafetyStatus();
+
+bool otaSafetyResumeEligible(); // target is the pending/confirmed verified OTA journal image

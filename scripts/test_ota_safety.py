@@ -67,13 +67,13 @@ void previous(){resetRAM();running=boot=0;buildNow=76;}
 Record journal(){Record r;assert(read(r));return r;}
 void play(){otaSafetyFrame();for(int i=0;i<60;i++){ticks+=500;otaSafetyFrame();}}
 int main(){
- resetAll();otaSafetyBoot();assert(!otaSafetyTrial());assert(otaSafetyAllows(77));stage();assert(!otaSafetyAllows(78));
+ resetAll();otaSafetyBoot();assert(!otaSafetyTrial());assert(!otaSafetyResumeEligible());assert(otaSafetyAllows(77));stage();assert(!otaSafetyAllows(78));assert(!otaSafetyResumeEligible());
  // Power cut after staging but before selecting the target.
  previous();otaSafetyBoot();assert(journal().phase==ota_trial::Idle&&otaSafetyAllows(77));
  // Successful app trial; no confirmation until real frame time and frame count.
- stage();candidate();otaSafetyBoot();assert(otaSafetyTrial()&&journal().attempts==1);assert(!otaSafetyAllows(78));
- ticks=50000;otaSafetyFrame();assert(otaSafetyTrial());for(int i=0;i<59;++i)otaSafetyFrame();assert(otaSafetyTrial());ticks=80000;otaSafetyFrame();assert(!otaSafetyTrial()&&journal().phase==ota_trial::Confirmed);
- assert(otaSafetyCanRollback());assert(otaSafetyManualRollback());assert(boot==0&&journal().rejected==77);previous();otaSafetyBoot();assert(!otaSafetyAllows(77)&&otaSafetyAllows(78));
+ stage();candidate();otaSafetyBoot();assert(otaSafetyTrial()&&journal().attempts==1);assert(otaSafetyResumeEligible());assert(!otaSafetyAllows(78));
+ ticks=50000;otaSafetyFrame();assert(otaSafetyTrial());for(int i=0;i<59;++i)otaSafetyFrame();assert(otaSafetyTrial());ticks=80000;otaSafetyFrame();assert(!otaSafetyTrial()&&journal().phase==ota_trial::Confirmed);assert(otaSafetyResumeEligible());
+ assert(otaSafetyCanRollback());assert(otaSafetyManualRollback());assert(boot==0&&journal().rejected==77);previous();otaSafetyBoot();assert(!otaSafetyResumeEligible());assert(!otaSafetyAllows(77)&&otaSafetyAllows(78));
  // App-level fallback after three unsuccessful starts.
  resetAll();stage();for(int i=1;i<=3;i++){candidate();otaSafetyBoot();assert(otaSafetyTrial()&&journal().attempts==unsigned(i));}
  candidate();try{otaSafetyBoot();assert(false);}catch(Restart&){}assert(boot==0&&journal().phase==ota_trial::RolledBack);
@@ -86,7 +86,7 @@ int main(){
  // Failed NVS health selects previous verified slot, not just a reset loop.
  resetAll();stage();candidate();otaSafetyBoot();settingsOK=false;try{play();assert(false);}catch(Restart&){}assert(boot==0&&journal().rejected==77);
  // Reject tampered/overwritten fallback and enter safe mode; do not switch it.
- resetAll();stage();candidate();otaSafetyBoot();changedImage=true;settingsOK=false;play();assert(otaSafetyRecovery()&&boot==1&&!otaSafetyAllows(78));
+ resetAll();stage();candidate();otaSafetyBoot();changedImage=true;settingsOK=false;play();assert(otaSafetyRecovery()&&boot==1&&!otaSafetyAllows(78));assert(!otaSafetyResumeEligible());
  // Recovery after power loss between durable rejection and boot partition switch.
  resetAll();stage();candidate();otaSafetyBoot();play();failSelect=true;assert(!otaSafetyManualRollback()&&journal().phase==ota_trial::RolledBack);failSelect=false;candidate();try{otaSafetyBoot();assert(false);}catch(Restart&){}assert(boot==0);
  // Refuse to overwrite inactive slot when durable journal cannot be invalidated.

@@ -130,3 +130,5 @@ bool otaSafetyManualRollback(){Record r;return otaSafetyCanRollback()&&read(r)&&
 String otaSafetyStatus(){Record r;if(!read(r))return "OTA journal unavailable";String out=trial?"Trial boot":recovery?"Safe mode":r.phase==Confirmed?"Health confirmed":r.phase==RolledBack?"Previous firmware restored":"Normal boot";
  if(r.event){const char* labels[]={"","Transfer started / interrupted if rebooted","Transfer failed","Trial staged","Health confirmed","Rejected / rolled back","Install interrupted"};out+="; last: ";out+=labels[r.event];out+=" (build ";out+=String(r.eventBuild);out+=")";}
  if(r.rejected){out+="; blocked through build ";out+=String(r.rejected);}if(r.phase==Confirmed&&r.target==runningAddress()&&r.targetBuild==ECUBE_BUILD){out+="; previous build ";out+=String(r.previousBuild);}return out;}
+
+bool otaSafetyResumeEligible(){Record r;return !recovery&&read(r)&&(r.phase==Pending||r.phase==Confirmed)&&r.target==runningAddress()&&r.targetBuild==ECUBE_BUILD;}

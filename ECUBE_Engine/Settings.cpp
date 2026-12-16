@@ -4,6 +4,7 @@
 #include "NetworkCheck.h"
 #include "OTA.h"
 #include "OtaSafety.h"
+#include "OtaResume.h"
 #include "AutoCycle.h"
 #include "OtaSchedule.h"
 #include <esp_timer.h>
@@ -23,7 +24,7 @@ void displayBrightness(uint8_t percent);
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <cstdio>
-const char* const sceneNames[SCENE_COUNT]={"ASCII Rain","ASCII Aquarium V2","ASCII Christmas","ASCII Snow Globe","ASCII Santa Sleigh"};
+const char* const sceneNames[SCENE_COUNT]={"ASCII Rain","ASCII Aquarium V2","ASCII Christmas","ASCII Snow Globe","ASCII Santa Sleigh","ASCII Gift Cat"};
 namespace {
 struct LegacyConfig {uint8_t order[5]; uint8_t mask, first; char ssid[33], pass[65];};
 constexpr unsigned ALL_MASK=(1u<<SCENE_COUNT)-1;
@@ -34,11 +35,12 @@ struct ConfigV4 {uint8_t order[5]; uint8_t mask, first; char ssid[33], pass[65];
 struct ConfigV5 {uint8_t order[6]; uint8_t mask, first; char ssid[33], pass[65]; uint8_t lowHeat, brightness;};
 struct ConfigV6 {uint8_t order[7]; uint8_t mask, first; char ssid[33], pass[65]; uint8_t lowHeat, brightness;};
 struct ConfigV7 {uint8_t order[4]; uint8_t mask, first; char ssid[33], pass[65]; uint8_t lowHeat, brightness;};
-struct Config {uint8_t order[SCENE_COUNT]={0,1,2,3,4}; uint8_t mask=ALL_MASK, first=0; char ssid[33]={}, pass[65]={}; uint8_t lowHeat=0, brightness=100;};
-static_assert(sizeof(ConfigV2)==106 && sizeof(ConfigV3)==108 && sizeof(ConfigV4)==107 && sizeof(ConfigV5)==108 && sizeof(ConfigV6)==109 && sizeof(ConfigV7)==106 && sizeof(Config)==107,"Unexpected settings layout");
+using ConfigV8=ConfigV4;
+struct Config {uint8_t order[SCENE_COUNT]={0,1,2,3,4,5}; uint8_t mask=ALL_MASK, first=0; char ssid[33]={}, pass[65]={}; uint8_t lowHeat=0, brightness=100;};
+static_assert(sizeof(ConfigV2)==106 && sizeof(ConfigV3)==108 && sizeof(ConfigV4)==107 && sizeof(ConfigV5)==108 && sizeof(ConfigV6)==109 && sizeof(ConfigV7)==106 && sizeof(Config)==108,"Unexpected settings layout");
 uint16_t autoplayMinutes=0;
 Config cfg; bool running=false, apOK=false; constexpr char apName[]="ECUBE"; char formToken[17]; constexpr char apPassword[]="12345678"; WebServer* server=nullptr;
-bool pageDirty=false, exitRequested=false;
+bool pageDirty=false, exitRequested=false, pageStarting=false;
 uint32_t idleSince=0, failedSince=0;
 bool idleTracking=false, failed=false;
 bool cpuReduced=false;
@@ -52,7 +54,8 @@ char githubMessage[100]="Not tested";
 std::atomic<bool> probeBusy{false};
 char probeResult[100];
 std::atomic<bool> probeDone{false};
-int firmwareJob=0; // 0 diagnostic, 1 manual latest, 2 scheduled latest
+int firmwareJob=0; // 0 diagnostic, 1 manual latest, 2 scheduled latest, 3 settings auto
+bool autoChecked=false, skipNextAutoCheck=false;
 bool installed=false, jobOK=false, jobKeepAP=false;
 std::atomic<bool> installRequested{false}, installReady{false};
 OtaSchedule schedule;
@@ -93,7 +96,8 @@ void firmwareTask(void*){
  else if(!connected)WiFi.disconnect(false,false);
  probeDone.store(true);vTaskDelete(nullptr);
 }
-bool launchFirmwareJob(int kind){
+bool launchFirmwareJob(int kind,int scene){
+ otaResumeSetScene(scene);
  firmwareJob=kind;jobKeepAP=server!=nullptr;installed=false;jobOK=false;
  installRequested=false;installReady=false;probeDone=false;probeBusy=true;
  snprintf(firmwareMessage,sizeof firmwareMessage,"Checking latest signed release...");
@@ -165,13 +169,22 @@ template<class T> bool persistVerified(const char* ns,const char* key,const T& v
 }
 bool save(const Config& c){
  if(!valid(c))return false;
- // Keep cfg8 readable by older releases, but wifi1 is authoritative in new ones.
+ // Retain cfg8 for rollback; cfg9 adds Gift Cat. wifi1 remains authoritative.
  WifiRecord r=wifiRecord(c);Config mirror=c;
  memcpy(mirror.ssid,r.ssid,sizeof mirror.ssid);memcpy(mirror.pass,r.pass,sizeof mirror.pass);
- if(!persistVerified("ecube","cfg8",mirror))return false;
+ if(!persistVerified("ecube","cfg9",mirror))return false;
  return persistVerified(WIFI_NS,WIFI_KEY,r);
 }
-bool authorized(){if(server->client().localIP()==WiFi.softAPIP())return true;server->send(403,"text/plain","Connect directly to ECUBE Wi-Fi.");return false;}
+bool authorized(){
+ const IPAddress local=server->client().localIP();
+ const IPAddress remote=server->client().remoteIP();
+ const bool ap=apOK&&local==WiFi.softAPIP();
+ const IPAddress sta=WiFi.localIP(), mask=WiFi.subnetMask();
+ const bool lan=WiFi.status()==WL_CONNECTED&&sta!=IPAddress(0,0,0,0)&&local==sta&&mask!=IPAddress(0,0,0,0)&&
+   ((uint32_t(remote)&uint32_t(mask))==(uint32_t(sta)&uint32_t(mask)));
+ if(ap||lan){idleTracking=true;idleSince=millis();return true;}
+ server->send(403,"text/plain","Connect to ECUBE Wi-Fi or its local router subnet.");return false;
+}
 String pageHeader(const char* title){
  String h; h.reserve(7600);
  h+=F(R"HTML(<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='color-scheme' content='dark'><title>ECUBE settings</title><style>
@@ -179,18 +192,22 @@ String pageHeader(const char* title){
  input[type=range]{accent-color:var(--accent);padding:0;border:0;background:transparent;min-height:32px} .rangehead{display:flex;justify-content:space-between;align-items:center} output{color:var(--accent);font-size:16px}
  </style></head><body><main><header><div class='brand'>ECUBE</div><span class='badge'>LOCAL SETTINGS</span></header><nav>)HTML");
  bool wifi=strcmp(title,"System settings")==0; bool firmware=strcmp(title,"Firmware")==0;
- h+=F("<a href='/'");if(!wifi&&!firmware)h+=F(" aria-current='page'");h+=F(">Animation pages</a><a href='/wifi'");if(wifi)h+=F(" aria-current='page'");h+=F(">System settings</a><a href='/firmware'");if(firmware)h+=F(" aria-current='page'");h+=F(">Firmware</a></nav><h1>");h+=title;h+=F("</h1>");return h;
+ h+=F("<a href='/'");if(!wifi&&!firmware)h+=F(" aria-current='page'");h+=F(">Animation pages</a><a href='/wifi'");if(wifi)h+=F(" aria-current='page'");h+=F(">System settings</a><a href='/firmware'");if(firmware)h+=F(" aria-current='page'");h+=F(">Firmware</a></nav><h1>");h+=title;h+=F("</h1><p>AP IP: ");h+=WiFi.softAPIP().toString();h+=F("<br>STA IP: ");if(WiFi.status()==WL_CONNECTED&&WiFi.localIP()!=IPAddress(0,0,0,0))h+=WiFi.localIP().toString();else h+=F("Not connected");h+=F("</p>");// Shared heartbeat for every management page, over either network interface.
+ h+=F(R"HTML(<script>(function(){let busy=false;function heartbeat(){if(busy)return;busy=true;const c=new AbortController();const timeout=setTimeout(()=>c.abort(),4000);fetch('/api/keepalive',{cache:'no-store',signal:c.signal}).catch(()=>{}).finally(()=>{clearTimeout(timeout);busy=false;});}heartbeat();setInterval(heartbeat,5000);window.addEventListener('pageshow',heartbeat);window.addEventListener('focus',heartbeat);document.addEventListener('visibilitychange',()=>{if(!document.hidden)heartbeat();});})();</script>)HTML");
+ server->sendHeader("Cache-Control","no-store");return h;
 }
 void formStart(String& h,const char* action){h+="<form method='post' action='";h+=action;h+="'><input type='hidden' name='token' value='";h+=formToken;h+="'>";}
 bool checkPost(){if(!authorized())return false;if(server->arg("token")!=formToken){server->send(403,"text/plain","Invalid form token. Reload settings.");return false;}return true;}
 void savedPage(const char* path){server->sendHeader("Location",path);server->send(303,"text/plain","Saved");}
-void root(){if(!authorized())return;String h=pageHeader("Animation pages");formStart(h,"/save-animations");h+=F("<p>All animations are enabled. Wi-Fi settings is always page 2.</p><fieldset><legend>Page order</legend>");for(int i=0;i<SCENE_COUNT;++i){if(i==1)h+=F("<div class='fixed'><span>Position 2: Wi-Fi settings</span><strong>FIXED</strong></div>");h+="<label>Position ";h+=String(i==0?1:i+2);h+=" <select name='o";h+=String(i);h+="'>";for(int j=0;j<SCENE_COUNT;++j){h+="<option value='";h+=String(j);h+="'";if(cfg.order[i]==j)h+=" selected";h+=">";h+=sceneNames[j];h+="</option>";}h+="</select></label>";}h+=F("</fieldset><label>Boot default <select name='first'>");for(int j=0;j<SCENE_COUNT;++j){h+="<option value='";h+=String(j);h+="'";if(cfg.first==j)h+=" selected";h+=">";h+=sceneNames[j];h+="</option>";}h+=F("</select></label><button>Save animation settings</button></form>");formStart(h,"/save-autoplay");h+=F("<fieldset><legend>Automatic rotation</legend><label>Minutes per animation (0 = Off)<input type='number' name='minutes' min='0' max='3600' step='1' required value='");h+=String(autoplayMinutes);h+=F("'></label><p>0 disables rotation. 1-3600 minutes, follows animation order and skips Wi-Fi settings.</p><button>Save rotation interval</button></fieldset></form><footer>ECUBE Engine &middot; Local configuration</footer></main></body></html>");server->send(200,"text/html",h);}
+void root(){if(!authorized())return;String h=pageHeader("Animation pages");formStart(h,"/save-animations");h+=F("<p>All animations are enabled. Wi-Fi settings is always page 2.</p><fieldset><legend>Page order</legend>");for(int i=0;i<SCENE_COUNT;++i){if(i==1)h+=F("<div class='fixed'><span>Position 2: Wi-Fi settings</span><strong>FIXED</strong></div>");h+="<label>Position ";h+=String(i==0?1:i+2);h+=" <select name='o";h+=String(i);h+="'>";for(int j=0;j<SCENE_COUNT;++j){h+="<option value='";h+=String(j);h+="'";if(cfg.order[i]==j)h+=" selected";h+=">";h+=sceneNames[j];h+="</option>";}h+="</select></label>";}h+=F("</fieldset><p>Startup opens Cover Flow.</p><button>Save animation settings</button></form>");formStart(h,"/save-autoplay");h+=F("<fieldset><legend>Automatic rotation</legend><label>Minutes per animation (0 = Off)<input type='number' name='minutes' min='0' max='3600' step='1' required value='");h+=String(autoplayMinutes);h+=F("'></label><p>0 disables rotation. 1-3600 minutes, follows animation order and skips Wi-Fi settings.</p><button>Save rotation interval</button></fieldset></form><footer>ECUBE Engine &middot; Local configuration</footer></main></body></html>");server->send(200,"text/html",h);}
 void submitAutoplay(){if(!checkPost())return;if(probeBusy){server->send(409,"text/plain","Network busy");return;}uint16_t n;if(!auto_cycle::parse(server->arg("minutes").c_str(),n)){server->send(400,"text/plain","Enter an integer from 0 to 3600");return;}if(!persistVerified("ecube","cycle1",n)){server->send(500,"text/plain","NVS write failed");return;}autoplayMinutes=n;savedPage("/");}
+void keepalive(){if(!authorized())return;server->sendHeader("Cache-Control","no-store");server->send(200,"text/plain","OK");}
 void networkStatus(){if(!authorized())return;String h;
- h+=F("AP: Active\nRouter: ");h+=staMessage;
+ h+=F("AP IP: ");h+=WiFi.softAPIP().toString();h+=F("\nRouter: ");h+=staMessage;
  h+=F("\nWiFi status: ");h+=String((int)WiFi.status());
  h+=F(" / disconnect reason: ");h+=String(networkDisconnectReason());
- if(WiFi.status()==WL_CONNECTED){h+=F("\nIP: ");h+=WiFi.localIP().toString();h+=F("\nGateway: ");h+=WiFi.gatewayIP().toString();h+=F("\nDNS1: ");h+=WiFi.dnsIP(0).toString();h+=F("\nDNS2: ");h+=WiFi.dnsIP(1).toString();h+=F("\nRSSI: ");h+=String(WiFi.RSSI());h+=F(" dBm");}
+ if(WiFi.status()==WL_CONNECTED){h+=F("\nSTA IP: ");h+=WiFi.localIP().toString();h+=F("\nGateway: ");h+=WiFi.gatewayIP().toString();h+=F("\nDNS1: ");h+=WiFi.dnsIP(0).toString();h+=F("\nDNS2: ");h+=WiFi.dnsIP(1).toString();h+=F("\nRSSI: ");h+=String(WiFi.RSSI());h+=F(" dBm");}
+ if(WiFi.status()!=WL_CONNECTED)h+=F("\nSTA IP: Not connected");
  h+=F("\nClock: ");h+=networkClockSource();h+=F("\nGitHub: ");h+=githubMessage;
  server->sendHeader("Cache-Control","no-store");server->send(200,"text/plain; charset=utf-8",h);
 }
@@ -213,7 +230,7 @@ void saveDns(){if(!checkPost())return;if(probeBusy||scanPending||staPending){ser
  if(!ok){server->send(500,"text/plain","DNS save failed");return;}reconnectRequested=true;savedPage("/wifi");}
 void dnsForm(String& h){Preferences p;uint8_t mode=0;String a="8.8.8.8",b="8.8.4.4";if(p.begin("ecube",true)){mode=p.getUChar("dns_mode",0);a=p.getString("dns1",a);b=p.getString("dns2",b);p.end();}
  formStart(h,"/save-dns");h+=F("<fieldset><legend>DNS settings</legend><label>DNS mode <select name='dns_mode'>");const char* names[]={"Automatic + Google fallback","Automatic (DHCP only)","Manual"};for(int i=0;i<3;i++){h+="<option value='";h+=String(i);h+="'";if(mode==i)h+=" selected";h+=">";h+=names[i];h+="</option>";}h+=F("</select></label><label>Primary DNS (manual) <input name='dns1' maxlength='15' value='");h+=esc(a.c_str());h+=F("'></label><label>Secondary DNS (manual) <input name='dns2' maxlength='15' value='");h+=esc(b.c_str());h+=F("'></label><p>DNS policy is applied during the GitHub test or boot check. IP and gateway remain DHCP-managed.</p><button>Save DNS settings</button></fieldset></form>");}
-void wifiPage(){if(!authorized())return;String h=pageHeader("System settings");formStart(h,"/save-wifi");h+=F("<p>Access point: ECUBE. AP and router Wi-Fi operate together. Router connection is optional. Wi-Fi is off during animation playback.</p><fieldset><legend>Router Wi-Fi (2.4 GHz)</legend><label>SSID <input name='ssid' list='networks' maxlength='32' value='");h+=esc(cfg.ssid);h+=F("'><datalist id='networks'>");h+=scanOptions;h+=F("</datalist></label><label>Password <input name='pass' type='password' maxlength='64' placeholder='Blank keeps existing password'></label><label><input type='checkbox' name='clear'> Clear password / open network</label></fieldset><fieldset><legend>Power &amp; display</legend><label>Power mode <select name='power'><option value='0'" );if(!cfg.lowHeat)h+=F(" selected");h+=F(">Performance priority (240 MHz)</option><option value='1'");if(cfg.lowHeat)h+=F(" selected");h+=F(">Low heat (160 MHz / 24 FPS)</option></select></label><label><span class='rangehead'>Screen brightness <output id='level'>");h+=String(cfg.brightness);h+=F("%</output></span><input type='range' name='brightness' min='0' max='100' step='1' value='");h+=String(cfg.brightness);h+=F("' oninput='document.getElementById(&quot;level&quot;).textContent=this.value+&quot;%&quot;'></label><p>0% turns off the animation backlight. The AP screen remains visible for recovery.</p></fieldset><button>Save system settings</button></form>");dnsForm(h);h+=F("<fieldset><legend>Network status</legend><pre id='network' style='white-space:pre-wrap'>Loading...</pre><p>Save credentials before reconnecting. Scan results appear in the SSID suggestions after refreshing this page.</p>");formStart(h,"/scan-networks");h+=F("<button>Scan networks</button></form><br>");formStart(h,"/reconnect");h+=F("<button>Test connection / Reconnect</button></form><br>");formStart(h,"/sync-time");h+=F("<input type='hidden' name='epoch' id='epoch'><button onclick='document.getElementById(&quot;epoch&quot;).value=Math.floor(Date.now()/1000)'>Sync time from browser</button></form><br>");formStart(h,"/test-github");h+=F("<button>Test GitHub HTTPS</button></form><script>async function poll(){try{let r=await fetch('/api/network',{cache:'no-store'});if(r.ok)document.getElementById('network').textContent=await r.text()}catch(e){document.getElementById('network').textContent='Reconnecting to ECUBE...'}}poll();setInterval(poll,1500)</script></fieldset><footer>ECUBE Engine &middot; Local configuration</footer></main></body></html>");server->send(200,"text/html",h);}
+void wifiPage(){if(!authorized())return;String h=pageHeader("System settings");formStart(h,"/save-wifi");h+=F("<p>Access point: ECUBE. AP and router Wi-Fi operate together. Router connection is optional. Use the AP IP or STA IP from the same subnet; no Web password is required. Wi-Fi is off during animation playback.</p><fieldset><legend>Router Wi-Fi (2.4 GHz)</legend><label>SSID <input name='ssid' list='networks' maxlength='32' value='");h+=esc(cfg.ssid);h+=F("'><datalist id='networks'>");h+=scanOptions;h+=F("</datalist></label><label>Password <input name='pass' type='password' maxlength='64' placeholder='Blank keeps existing password'></label><label><input type='checkbox' name='clear'> Clear password / open network</label></fieldset><fieldset><legend>Power &amp; display</legend><label>Power mode <select name='power'><option value='0'" );if(!cfg.lowHeat)h+=F(" selected");h+=F(">Performance priority (240 MHz)</option><option value='1'");if(cfg.lowHeat)h+=F(" selected");h+=F(">Low heat (160 MHz / 24 FPS)</option></select></label><label><span class='rangehead'>Screen brightness <output id='level'>");h+=String(cfg.brightness);h+=F("%</output></span><input type='range' name='brightness' min='0' max='100' step='1' value='");h+=String(cfg.brightness);h+=F("' oninput='document.getElementById(&quot;level&quot;).textContent=this.value+&quot;%&quot;'></label><p>0% turns off the animation backlight. Cover Flow and the AP screen remain visible for recovery.</p></fieldset><button>Save system settings</button></form>");dnsForm(h);h+=F("<fieldset><legend>Network status</legend><pre id='network' style='white-space:pre-wrap'>Loading...</pre><p>Save credentials before reconnecting. Scan results appear in the SSID suggestions after refreshing this page.</p>");formStart(h,"/scan-networks");h+=F("<button>Scan networks</button></form><br>");formStart(h,"/reconnect");h+=F("<button>Test connection / Reconnect</button></form><br>");formStart(h,"/sync-time");h+=F("<input type='hidden' name='epoch' id='epoch'><button onclick='document.getElementById(&quot;epoch&quot;).value=Math.floor(Date.now()/1000)'>Sync time from browser</button></form><br>");formStart(h,"/test-github");h+=F("<button>Test GitHub HTTPS</button></form><script>async function poll(){try{let r=await fetch('/api/network',{cache:'no-store'});if(r.ok)document.getElementById('network').textContent=await r.text()}catch(e){document.getElementById('network').textContent='Reconnecting to ECUBE...'}}poll();setInterval(poll,1500)</script></fieldset><footer>ECUBE Engine &middot; Local configuration</footer></main></body></html>");server->send(200,"text/html",h);}
 void firmwarePage(){if(!authorized())return;String h=pageHeader("Firmware");
  h+=F("<fieldset><legend>Current version</legend><h2>v" ECUBE_VERSION "</h2><p>Signed OTA releases only. Keep power connected while installing.</p><p>Repository: " ECUBE_GITHUB_REPO "</p><p>Signing key: ");h+=(otaKeyReady()?"Configured":"Not configured - see README");h+=F("</p></fieldset>");
  h+=F("<fieldset><legend>Latest version</legend><p>Automatic checks at startup and Taiwan midnight; one retry at 00:05.</p><pre id='fwstatus' style='white-space:pre-wrap'>");h+=esc(firmwareMessage);h+=F("</pre><progress id='fwprogress' max='100' value='0' style='width:100%;display:none'></progress>");
@@ -234,13 +251,29 @@ void firmwareInstall(){
  if(!cfg.ssid[0]){server->send(409,"text/plain","Save router Wi-Fi credentials first");return;}
  if(!otaKeyReady()){server->send(409,"text/plain","OTA signing key not configured; see README");return;}
  if(server->hasArg("build")){server->send(400,"text/plain","Version selection is not supported");return;}
- launchFirmwareJob(1);savedPage("/firmware");
+ if(launchFirmwareJob(1,SETTINGS_SCENE))autoChecked=true;
+ savedPage("/firmware");
 }
-void submitAnimations(){if(!checkPost())return;if(probeBusy){server->send(409,"text/plain","Network busy");return;}Config c=cfg;c.mask=ALL_MASK;for(int i=0;i<SCENE_COUNT;++i){String v=server->arg("o"+String(i));if(v.length()!=1||v[0]<'0'||v[0]>='0'+SCENE_COUNT){server->send(400,"text/plain","Invalid order");return;}c.order[i]=v[0]-'0';}String f=server->arg("first");if(f.length()!=1||f[0]<'0'||f[0]>='0'+SCENE_COUNT){server->send(400,"text/plain","Invalid default");return;}c.first=f[0]-'0';if(!valid(c)){server->send(400,"text/plain","Use each animation exactly once.");return;}if(!save(c)){server->send(500,"text/plain","NVS write failed");return;}cfg=c;savedPage("/");}
+void submitAnimations(){if(!checkPost())return;if(probeBusy){server->send(409,"text/plain","Network busy");return;}Config c=cfg;c.mask=ALL_MASK;for(int i=0;i<SCENE_COUNT;++i){String v=server->arg("o"+String(i));if(v.length()!=1||v[0]<'0'||v[0]>='0'+SCENE_COUNT){server->send(400,"text/plain","Invalid order");return;}c.order[i]=v[0]-'0';}c.first=c.order[0]; // Legacy NVS field retained for older firmware.
+ if(!valid(c)){server->send(400,"text/plain","Use each animation exactly once.");return;}if(!save(c)){server->send(500,"text/plain","NVS write failed");return;}cfg=c;savedPage("/");}
 void submitWifi(){if(!checkPost())return;if(probeBusy||scanPending){server->send(409,"text/plain","Network busy; retry after test");return;}Config c=cfg;String power=server->arg("power"),brightness=server->arg("brightness");if((power!="0"&&power!="1")||brightness.length()==0||brightness.length()>3){server->send(400,"text/plain","Invalid power/display settings");return;}for(unsigned i=0;i<brightness.length();++i){if(brightness[i]<'0'||brightness[i]>'9'){server->send(400,"text/plain","Invalid brightness");return;}}long level=brightness.toInt();if(level>100){server->send(400,"text/plain","Invalid brightness");return;}c.lowHeat=power=="1";c.brightness=uint8_t(level);String s=server->arg("ssid"),p=server->arg("pass");if(s.length()>32||p.length()>64||(p.length()&&p.length()<8)){server->send(400,"text/plain","Invalid Wi-Fi credentials (password 8-64 characters or open network)");return;}if(s!=cfg.ssid)c.pass[0]=0;strlcpy(c.ssid,s.c_str(),sizeof c.ssid);if(server->hasArg("clear"))c.pass[0]=0;else if(p.length())strlcpy(c.pass,p.c_str(),sizeof c.pass);if(!save(c)){server->send(500,"text/plain","NVS write failed");return;}bool changed=strcmp(cfg.ssid,c.ssid)||strcmp(cfg.pass,c.pass);cfg=c;if(changed)reconnectRequested=true;displayBrightness(cfg.brightness?cfg.brightness:15);savedPage("/wifi");}
 class SettingsPage:public TextPage {
  uint32_t entered=0;
  bool attempted=false;
+ void statusLine(const char* text){
+   if(count==1&&!strcmp(lines[0],text))return;
+   count=0;add(text,rgb(220,220,220));pageDirty=true;
+ }
+ void refreshAddresses(){
+   char apLine[32],staLine[32],pwLine[24];
+   const IPAddress ap=WiFi.softAPIP(),sta=WiFi.localIP();
+   snprintf(apLine,sizeof apLine,"AP: %u.%u.%u.%u",unsigned(ap[0]),unsigned(ap[1]),unsigned(ap[2]),unsigned(ap[3]));
+   if(WiFi.status()==WL_CONNECTED&&sta!=IPAddress(0,0,0,0))snprintf(staLine,sizeof staLine,"STA: %u.%u.%u.%u",unsigned(sta[0]),unsigned(sta[1]),unsigned(sta[2]),unsigned(sta[3]));
+   else snprintf(staLine,sizeof staLine,"STA: %s",staPending?"Connecting...":"Not connected");
+   snprintf(pwLine,sizeof pwLine,"PW: %s",apPassword);
+   if(count==4&&!strcmp(lines[1],apLine)&&!strcmp(lines[2],pwLine)&&!strcmp(lines[3],staLine))return;
+   count=0;add(apName,rgb(100,255,150));add(apLine,rgb(220,220,220));add(pwLine,rgb(220,220,220));add(staLine,rgb(100,210,255));pageDirty=true;
+ }
  void activate(){
    attempted=true;
    // Main loop owns this call; worker is blocked on its semaphore and DMA has drained.
@@ -260,26 +293,26 @@ class SettingsPage:public TextPage {
    Serial.printf("AP: tx power reduced=%d; softAP\n",powerOK); Serial.flush();
    apOK=WiFi.softAP(apName, apPassword, 1, false, 2);
    Serial.printf("AP: softAP result=%d heap=%u\n",apOK,(unsigned)ESP.getFreeHeap()); Serial.flush();
-   if(apOK){Serial.println("AP: starting WebServer"); Serial.flush(); server=new(std::nothrow) WebServer(80);if(server){server->on("/",HTTP_GET,root);server->on("/firmware",HTTP_GET,firmwarePage);server->on("/api/firmware",HTTP_GET,firmwareStatus);server->on("/firmware-install",HTTP_POST,firmwareInstall);server->on("/wifi",HTTP_GET,wifiPage);server->on("/save-animations",HTTP_POST,submitAnimations);server->on("/save-autoplay",HTTP_POST,submitAutoplay);server->on("/firmware-rollback",HTTP_POST,firmwareRollback);server->on("/save-wifi",HTTP_POST,submitWifi);server->on("/save-dns",HTTP_POST,saveDns);server->on("/api/network",HTTP_GET,networkStatus);server->on("/scan-networks",HTTP_POST,networkScan);server->on("/reconnect",HTTP_POST,networkReconnect);server->on("/test-github",HTTP_POST,networkProbe);server->on("/sync-time",HTTP_POST,syncBrowserClock);server->begin();Serial.println("AP: WebServer ready"); Serial.flush();}}
+   if(apOK){Serial.println("AP: starting WebServer"); Serial.flush(); server=new(std::nothrow) WebServer(80);if(server){server->on("/",HTTP_GET,root);server->on("/firmware",HTTP_GET,firmwarePage);server->on("/api/firmware",HTTP_GET,firmwareStatus);server->on("/firmware-install",HTTP_POST,firmwareInstall);server->on("/wifi",HTTP_GET,wifiPage);server->on("/save-animations",HTTP_POST,submitAnimations);server->on("/save-autoplay",HTTP_POST,submitAutoplay);server->on("/firmware-rollback",HTTP_POST,firmwareRollback);server->on("/save-wifi",HTTP_POST,submitWifi);server->on("/save-dns",HTTP_POST,saveDns);server->on("/api/network",HTTP_GET,networkStatus);server->on("/api/keepalive",HTTP_GET,keepalive);server->on("/scan-networks",HTTP_POST,networkScan);server->on("/reconnect",HTTP_POST,networkReconnect);server->on("/test-github",HTTP_POST,networkProbe);server->on("/sync-time",HTTP_POST,syncBrowserClock);server->begin();Serial.println("AP: WebServer ready"); Serial.flush();}}
    if(!apOK||!server){settingsStop();}
    else {idleSince=millis();idleTracking=true;startSta();}
    displayBacklight(true);
  }
  public:
- bool begin() override{displayBrightness(cfg.brightness?cfg.brightness:15);entered=millis();attempted=false;pageDirty=true;exitRequested=false;failed=false;idleTracking=false;return true;}
+ bool begin() override{displayBrightness(cfg.brightness?cfg.brightness:15);entered=millis();attempted=false;pageStarting=true;pageDirty=true;exitRequested=false;failed=false;idleTracking=false;autoChecked=skipNextAutoCheck;skipNextAutoCheck=false;return true;}
  // snapshot runs on the main-loop owner, never the simulation worker.
  void snapshot() override{
    if(!attempted && uint32_t(millis()-entered)>=SETTINGS_AP_START_MS){
      activate();
      count=0;pageDirty=true;
-     if(!apOK||!server){displayBrightness(cfg.brightness?cfg.brightness:15);add("WIFI ERROR",rgb(255,100,100));failed=true;failedSince=millis();}
-     else {
-       char ipLine[24], pwLine[24];
-       snprintf(ipLine,sizeof ipLine,"IP: %s",WiFi.softAPIP().toString().c_str());
-       snprintf(pwLine,sizeof pwLine,"PW: %s",apPassword);
-       add(apName,rgb(100,255,150));add(ipLine,rgb(220,220,220));add(pwLine,rgb(220,220,220));
-     }
-   } else if(!attempted && count==0){add("Turning on Wi-Fi...",rgb(220,220,220));pageDirty=true;}
+     if(!apOK||!server){displayBrightness(cfg.brightness?cfg.brightness:15);add("WIFI ERROR",rgb(255,100,100));pageStarting=false;failed=true;failedSince=millis();}
+     else statusLine("RUNNING...");
+   } else if(!attempted){statusLine("RUNNING...");}
+   else if(apOK&&server){
+     if(probeBusy&&firmwareJob!=0)statusLine("CHECKING OTA...");
+     else if(pageStarting)statusLine("RUNNING...");
+     else refreshAddresses();
+   }
 
  }
  void renderStrip(uint16_t* out,int y) override{
@@ -293,7 +326,7 @@ class SettingsPage:public TextPage {
      while(n*(w+gap)-gap>LCD_W-16 && w>1)--w;
      int advance=w+gap;
      int left=(LCD_W-(n*advance-gap))/2;
-     int top=count==1?(LCD_H-h)/2:(i==0?55:i==1?110:160);
+     int top=count==1?(LCD_H-h)/2:(count==4?(i==0?24:72+(i-1)*43):(i==0?55:i==1?110:160));
      for(int j=0;j<n;++j){int x=LCD_W-left-w-j*advance;smoothglyph::draw(out,y,x,top,w,h,lines[i][j],colors[i],true);}
    }
  }
@@ -351,7 +384,8 @@ bool settingsLoad(){
  if(stableOK){r.credentials(stable,"wifi1");}
  Preferences p;
  if(p.begin("ecube",true)){
-  Config c{};if(readLegacy(p,"cfg8",c)){r.credentials(c,"cfg8");r.power(c);r.scenes(c,"cfg8");}
+  Config c{};if(readLegacy(p,"cfg9",c)){r.credentials(c,"cfg9");r.power(c);r.scenes(c,"cfg9");}
+  if(!r.wifi||!r.display||!r.order){ConfigV8 old{};if(readLegacy(p,"cfg8",old)){r.credentials(old,"cfg8");r.power(old);Config test{};for(int i=0;i<5;++i)test.order[i]=old.order[i];test.first=old.first;if(old.first<5)r.scenes(test,"cfg8");}}
   if(!r.wifi||!r.display||!r.order){ConfigV7 old{};if(readLegacy(p,"cfg7",old)){
    r.credentials(old,"cfg7");r.power(old);Config test{};for(int i=0;i<4;++i)test.order[i]=old.order[i];test.order[4]=4;test.first=old.first;if(old.first<4)r.scenes(test,"cfg7");
   }}
@@ -382,11 +416,13 @@ bool settingsTrialHealthy(){
  WifiRecord w{};Config stored{};Preferences p;
  if(!readWifi(w,false)||strcmp(w.ssid,cfg.ssid)||strcmp(w.pass,cfg.pass))return false;
  if(!p.begin("ecube",true))return false;
- bool ok=readLegacy(p,"cfg8",stored)&&valid(stored)&&!memcmp(&stored,&cfg,sizeof cfg);p.end();return ok;
+ bool ok=readLegacy(p,"cfg9",stored)&&valid(stored)&&!memcmp(&stored,&cfg,sizeof cfg);
+ if(!p.isKey("cfg9")){ConfigV8 old{};if(readLegacy(p,"cfg8",old)&&old.first<5){Config migrated{};for(int i=0;i<5;++i)migrated.order[i]=old.order[i];migrated.first=old.first;migrated.lowHeat=old.lowHeat;migrated.brightness=old.brightness;memcpy(migrated.ssid,old.ssid,sizeof old.ssid);memcpy(migrated.pass,old.pass,sizeof old.pass);ok=valid(migrated)&&!memcmp(&migrated,&cfg,sizeof cfg);}}
+ p.end();return ok;
 }
 uint16_t settingsAutoplayMinutes(){return autoplayMinutes;}
 int settingsAutoplayNext(int current){return auto_cycle::next(cfg.order,SCENE_COUNT,current);}
-int settingsDefault(){return cfg.first;}
+int settingsFirstApp(){return cfg.order[0];}
 int settingsNext(int current,int delta){int slots[SCENE_COUNT+1];slots[0]=cfg.order[0];slots[1]=SETTINGS_SCENE;for(int i=1;i<SCENE_COUNT;++i)slots[i+1]=cfg.order[i];int pos=0;for(int i=0;i<=SCENE_COUNT;++i)if(slots[i]==current)pos=i;return slots[(pos+(delta<0?-1:1)+SCENE_COUNT+1)%(SCENE_COUNT+1)];}
 Animation* makeSettings(){return new(std::nothrow) SettingsPage;}
 void settingsRadioOff(){WiFi.persistent(false);WiFi.mode(WIFI_OFF);}
@@ -395,7 +431,7 @@ bool settingsService(){
  if(probeDone.exchange(false)){
   if(firmwareJob){
    snprintf(firmwareMessage,sizeof firmwareMessage,"%s",probeResult);Serial.println(firmwareMessage);
-   if(firmwareJob==2){schedule.finish(jobOK,networkClockUsable(),time(nullptr),monotonicSeconds());logOtaSchedule();}
+   if(firmwareJob==2||(firmwareJob==3&&jobOK)){schedule.finish(jobOK,networkClockUsable(),time(nullptr),monotonicSeconds());logOtaSchedule();}
    if(jobKeepAP)snprintf(staMessage,sizeof staMessage,"%s",WiFi.status()==WL_CONNECTED?"Connected":"Not connected");
    if(installed){delay(500);ESP.restart();}
   }else snprintf(githubMessage,sizeof githubMessage,"%s",probeResult);
@@ -411,20 +447,27 @@ bool settingsService(){
    if(staPending&&WiFi.status()==WL_CONNECTED){staPending=false;snprintf(staMessage,sizeof staMessage,"Connected");Serial.printf("STA: IP=%s RSSI=%d dBm\n",WiFi.localIP().toString().c_str(),WiFi.RSSI());networkPrintRoute();}
    else if(staPending&&uint32_t(now-staStarted)>=15000){staPending=false;snprintf(staMessage,sizeof staMessage,"Timeout (reason %d, associated %d)",networkDisconnectReason(),networkAssociated());Serial.println(staMessage);WiFi.disconnect(false,false);}
    else if(!staPending&&!scanPending&&WiFi.status()!=WL_CONNECTED&&strcmp(staMessage,"Connected")==0)snprintf(staMessage,sizeof staMessage,"Disconnected (reason %d)",networkDisconnectReason());
+   // One automatic check per Settings visit, once STA has an address. Never race other jobs.
+   if(!autoChecked&&!probeBusy&&!scanPending&&!staPending&&!reconnectRequested&&!scanRequested&&!otaSafetyTrial()&&!otaSafetyRecovery()&&otaKeyReady()&&WiFi.status()==WL_CONNECTED&&uint32_t(WiFi.localIP())!=0){
+     autoChecked=true;Serial.println("OTA: WiFi Settings automatic check");launchFirmwareJob(3,SETTINGS_SCENE);
+   }
    if(probeBusy||scanPending||staPending){idleTracking=false;return false;}
-   if(WiFi.softAPgetStationNum()>0)idleTracking=false;
-   else if(!idleTracking){idleTracking=true;idleSince=now;}
-   else if(uint32_t(now-idleSince)>=SETTINGS_AP_IDLE_MS){Serial.println("AP: idle timeout");exitRequested=true;}
+   // Initial connection and automatic check have settled (including timeout/failure).
+   if(pageStarting){pageStarting=false;pageDirty=true;}
+   // Both AP and STA use authorized HTTP activity, not Wi-Fi association.
+   if(!idleTracking){idleTracking=true;idleSince=now;}
+   else if(uint32_t(now-idleSince)>=SETTINGS_AP_IDLE_MS){Serial.println("Web: AP/STA idle timeout (60 s)");exitRequested=true;}
  }
  if(failed && uint32_t(millis()-failedSince)>=SETTINGS_AP_ERROR_MS)exitRequested=true;
  return exitRequested;
 }
 bool settingsNetworkBusy(){return probeBusy||scanPending;}
+bool settingsNavigationLocked(){return pageStarting||settingsNetworkBusy();}
 void settingsStop(){
  staPending=false;scanPending=false;reconnectRequested=false;scanRequested=false;scanOptions="";WiFi.scanDelete();snprintf(githubMessage,sizeof githubMessage,"Not tested");
  if(server){server->stop();delete server;server=nullptr;}
  if(running){WiFi.softAPdisconnect(true);WiFi.mode(WIFI_OFF);}
- running=false;apOK=false;idleTracking=false;failed=false;exitRequested=false;
+ running=false;apOK=false;pageStarting=false;idleTracking=false;failed=false;exitRequested=false;
  restoreCpu();displayBrightness(cfg.brightness);displayBacklight(true);
 }
 void displayFrame(Animation&);
@@ -482,17 +525,20 @@ void bootSignature(){
 }
 
 void settingsApplyPower(){applyCpu();displayBrightness(cfg.brightness);}
+void settingsApplyMenuBrightness(){displayBrightness(cfg.brightness?cfg.brightness:15);}
 bool settingsLowHeat(){return cfg.lowHeat!=0;}
 
-void settingsBootCheck(){
- int64_t started=monotonicSeconds();bool protectedBoot=otaSafetyTrial()||otaSafetyRecovery();bool ok=!protectedBoot&&firmwareBootCheck(cfg.ssid,cfg.pass);
- if(protectedBoot){bootLine("[INFO] OTA health / safe mode",rgb(255,180,70));snprintf(firmwareMessage,sizeof firmwareMessage,"OTA deferred during health check / safe mode");}
+void settingsBootCheck(bool resumePending){
+ int64_t started=monotonicSeconds();bool protectedBoot=otaSafetyTrial()||otaSafetyRecovery()||resumePending;bool ok=!protectedBoot&&firmwareBootCheck(cfg.ssid,cfg.pass);
+ if(protectedBoot){bootLine(resumePending?"[INFO] OTA scene restore":"[INFO] OTA health / safe mode",rgb(255,180,70));snprintf(firmwareMessage,sizeof firmwareMessage,"OTA deferred during health check / scene restore / safe mode");}
  schedule.boot(ok,networkClockUsable(),time(nullptr),started);
  logOtaSchedule();
  if(ok)snprintf(firmwareMessage,sizeof firmwareMessage,"Firmware up to date (v%s)",ECUBE_VERSION);
  else if(!protectedBoot)snprintf(firmwareMessage,sizeof firmwareMessage,"%s",firmwareCheckStatus());
 }
-void settingsDailyCheck(bool settingsScene){
+void settingsSkipNextAutoCheck(){skipNextAutoCheck=true;}
+void settingsDailyCheck(int currentScene){
+ bool settingsScene=currentScene==SETTINGS_SCENE;
  // Do not race AP startup/teardown, scans, diagnostics or manual updates.
  if(otaSafetyTrial()||otaSafetyRecovery()||!cfg.ssid[0]||probeBusy||scanPending||staPending||reconnectRequested||scanRequested||(settingsScene&&!server))return;
  bool valid=networkClockUsable();int64_t now=time(nullptr),mono=monotonicSeconds();
@@ -502,7 +548,7 @@ void settingsDailyCheck(bool settingsScene){
  if(!due)return;
  schedule.start(now,mono);
  Serial.println("OTA: scheduled check");
- if(!launchFirmwareJob(2)){schedule.finish(false,valid,now,mono);logOtaSchedule();}
+ if(!launchFirmwareJob(2,currentScene)){schedule.finish(false,valid,now,mono);logOtaSchedule();}
 }
 bool settingsInstallRequested(){return installRequested.load();}
 void settingsInstallReady(){installReady.store(true);}

@@ -1,0 +1,79 @@
+"""Compile the real strip renderer with tiny Arduino stubs; check all covers and zooms.
+Does not test SPI/DMA, ESP32 timing, or physical optical mirroring."""
+from pathlib import Path
+import os, subprocess, tempfile
+root=Path(__file__).resolve().parents[1]
+engine=root/'ECUBE_Engine'
+with tempfile.TemporaryDirectory() as d:
+    d=Path(d)
+    (d/'Arduino.h').write_text('''#pragma once
+#include <cstdint>
+#include <algorithm>
+using std::min; using std::max;
+#define PROGMEM
+inline uint8_t pgm_read_byte(const uint8_t* p){return *p;}
+''')
+    (d/'esp_heap_caps.h').write_text('#pragma once\n')
+    (d/'test.cpp').write_text(r'''
+#include "CoverFlow.h"
+#include <array>
+#include <cassert>
+#include <cstdio>
+#include <algorithm>
+#include <cstdint>
+int slots[7]={0,6,1,2,3,4,5};
+int settingsFirstApp(){return 0;}
+int settingsNext(int current,int delta){int i=0;while(i<7&&slots[i]!=current)++i;assert(i<7);return slots[(i+(delta<0?6:1))%7];}
+using Frame=std::array<uint16_t,240*240>;
+Frame draw(CoverFlow& c){
+ Frame f{};
+ for(int y=0;y<LCD_H;y+=STRIP){
+  std::array<uint16_t,LCD_W*STRIP+2> strip{};strip.front()=0x1234;strip.back()=0x9876;
+  c.renderStrip(strip.data()+1,y);
+  assert(strip.front()==0x1234&&strip.back()==0x9876);
+  std::copy(strip.begin()+1,strip.end()-1,f.begin()+y*LCD_W);
+ }
+ assert(std::count_if(f.begin(),f.end(),[](uint16_t x){return x!=0;})>1000);
+ return f;
+}
+// At card mid-height, each visible card must have a black gutter.
+void checkGutters(const Frame& f){
+ int last=-1,runs=0;bool in=false;
+ for(int x=0;x<240;++x){bool filled=f[103*240+x]!=0;
+  if(filled&&!in){if(last>=0)assert(x-last-1>=8);++runs;}
+  if(filled)last=x;
+  in=filled;
+ }
+ assert(runs>=2);
+}
+int main(){
+ CoverFlow c;assert(c.begin());
+ for(int reorder=0;reorder<2;++reorder){
+  for(int id=0;id<7;++id){
+   c.choose(id,0);Frame base=draw(c);assert(base==draw(c));assert(!c.moving());checkGutters(base);
+   for(int delta:{-1,1}){
+    c.choose(id,delta);assert(c.moving());assert(base!=draw(c));
+    for(int i=0;i<60;++i){c.update(.016f);checkGutters(draw(c));}
+    assert(!c.moving()&&base==draw(c));
+   }
+   for(int j=1;j<=12;++j){c.setZoom(j/12.f);assert(base!=draw(c));}
+   c.setZoom(0);assert(base==draw(c));
+   c.setZoom(1.5f);Frame full=draw(c);c.setZoom(1);assert(full==draw(c));
+   c.setZoom(-1);assert(base==draw(c));
+  }
+  std::reverse(slots,slots+7);
+ }
+ Animation* cat=makeGiftCat();assert(cat&&cat->begin());
+ cat->snapshot();
+ auto catFrame=[&](){Frame f{};for(int y=0;y<LCD_H;y+=STRIP){std::array<uint16_t,LCD_W*STRIP+2> strip{};strip.front()=0x1234;strip.back()=0x9876;cat->renderStrip(strip.data()+1,y);assert(strip.front()==0x1234&&strip.back()==0x9876);std::copy(strip.begin()+1,strip.end()-1,f.begin()+y*LCD_W);}return f;};
+ Frame previous=catFrame();int changed=0;
+ for(int i=0;i<160;++i){cat->update(.1f);assert(catFrame()==previous);cat->snapshot();Frame next=catFrame();if(next!=previous)++changed;previous=next;}
+ assert(changed>100);delete cat;puts("Gift Cat animation: full loop, snapshot isolation and strip bounds passed");
+ puts("Cover Flow renderer: seven covers, both directions, reordered slots, zoom, determinism and strip bounds passed");
+}
+''')
+    flags=['-std=c++11','-O1','-g','-Wall','-Wextra']
+    if os.environ.get('ECUBE_SANITIZE')=='1': flags+=['-fsanitize=address,undefined','-fno-omit-frame-pointer','-no-pie']
+    exe=d/'cover-test'
+    subprocess.run(['g++',*flags,'-I',str(d),'-I',str(engine),str(engine/'CoverFlow.cpp'),str(engine/'GiftCat.cpp'),str(d/'test.cpp'),'-o',str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)

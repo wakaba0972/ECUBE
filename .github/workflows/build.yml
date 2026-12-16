@@ -15,7 +15,11 @@ jobs:
           python scripts/test_ota_version.py
           python scripts/test_release_catalog.py
           python scripts/test_ota_safety.py
+          python scripts/test_ota_resume.py
+          python scripts/test_coverflow.py
           python scripts/test_nvs_settings.py
+          python scripts/test_lan_access.py
+          g++ -std=c++11 scripts/test_gesture.cpp -o /tmp/ecube-gesture && /tmp/ecube-gesture
           g++ -std=c++11 scripts/test_autocycle.cpp -o /tmp/ecube-cycle && /tmp/ecube-cycle
           g++ -std=c++11 scripts/test_ota_schedule.cpp -o /tmp/ecube-schedule && /tmp/ecube-schedule
       - uses: arduino/setup-arduino-cli@v2
