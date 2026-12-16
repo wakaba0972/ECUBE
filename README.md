@@ -175,3 +175,5 @@ Gift Dog retains its stable ID. Lid clears before puppy rises, then puppy hops f
 
 ## v0.85 — Relaxed Border Collie
 Continuous seated adult-proportioned collie, relaxed eyes, smile, collar, wagging tail and floating hearts. No gift-box sequence. Stable gift_dog ID retained.
+
+**v0.86:** Web animation ordering is removed; Cover Flow and autoplay use the built-in order (Settings remains second in Cover Flow). Legacy cfg9 order fields remain stored for OTA health checks and rollback compatibility but do not control navigation. Automatic rotation remains configurable.

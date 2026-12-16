@@ -155,9 +155,10 @@ int main(){
 '''
 # The web page no longer exposes or requires a boot-default field.
 root_page=settings[settings.index('void root(){'):settings.index('void root(){')+settings[settings.index('void root(){'):].index('server->send(200,"text/html",h);}')]
-submit=settings[settings.index('void submitAnimations(){'):settings.index('void submitAnimations(){')+settings[settings.index('void submitAnimations(){'):].index('savedPage("/");}')]
-assert "name='first'" not in root_page and 'server->arg("first")' not in submit
-assert 'int settingsFirstApp(){return cfg.order[0];}' in settings
+assert "name='first'" not in root_page and 'Page order' not in root_page
+assert '/save-animations' not in settings and 'submitAnimations' not in settings
+assert '/save-autoplay' in root_page
+assert 'int settingsFirstApp(){return fixedOrder[0];}' in settings
 # Wiring checks: persist before selecting next boot partition; bind scheduled scene and settings jobs.
 assert ota.index('otaSafetyStage(running,target,e.build)')<ota.index('otaResumeStage(e.build,target->address)')<ota.index('esp_ota_set_boot_partition(target)')
 assert 'otaSafetyCancelStage();otaResumeClear();' in ota
