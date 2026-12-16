@@ -11,6 +11,9 @@ const char* scriptExtraId(int index);
 uint32_t scriptCatalogRevision();
 bool scriptBuiltinVisible(int slot);
 bool scriptRemoteRead(const char* id,bool previous,String& out);
+// Called only by the active animation owner; quarantine this signed source
+// after a confirmed Lua failure, not after a transport/read failure.
+void scriptRemoteReject(const char* id,bool previous);
 // Network owner only, after TLS clock verification. Prepare callback pauses Lua
 // before SPIFFS writes, validation and bank publication; no firmware reboot.
 bool otaSyncScripts(bool (*prepare)(),char* result,size_t cap);

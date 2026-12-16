@@ -11,3 +11,5 @@ const char* scriptExtraId(int i){return mockRemoteEnabled&&i==0?"galaxy":nullptr
 uint32_t scriptCatalogRevision(){return mockRemoteEnabled?1:0;}
 bool scriptBuiltinVisible(int slot){return slot>=0&&slot<5;}
 bool scriptRemoteRead(const char* id,bool previous,String& out){if(!mockRemoteEnabled||!id||strcmp(id,"galaxy"))return false;const char* s=previous?mockPreviousSource:mockRemoteSource;if(!s)return false;out=s;return true;}
+
+void scriptRemoteReject(const char*,bool){}

@@ -2,6 +2,8 @@
 // filesystem and crypto provider are mocked/substituted; catalog logic is the
 // actual production block from OTA.cpp.
 #include <cassert>
+#include <atomic>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -50,6 +52,23 @@ int main(int argc,char** argv){assert(argc==5);FILE* f=fopen(argv[1],"r");assert
  populate(argv[3]);std::string commit=read(std::string(argv[3])+"/commit.txt");responses[scriptUrl(commit,"galaxy")]+="tampered";assert(!otaSyncScripts(prepare,msg,sizeof msg));scriptCatalogLoad();assert(scriptCatalogRevision()==1&&scriptExtraCount()==1);
  // Signed new revision uses cached unchanged rain; changed galaxy downloaded.
  populate(argv[3]);assert(otaSyncScripts(prepare,msg,sizeof msg));assert(requests[scriptUrl(commit,"rain")]==0);scriptCatalogLoad();assert(scriptCatalogRevision()==2);assert(scriptRemoteRead("galaxy",false,src)&&src.find("SECOND")!=String::npos);assert(scriptRemoteRead("galaxy",true,src)&&src.find("FIRST")!=String::npos);luaStorageRelease();
+ // A runtime failure quarantines exactly the rejected content, persists across
+ // catalog reload and keeps the previous signed version available.
+ scriptRemoteReject("galaxy",false);assert(!scriptRemoteRead("galaxy",false,src));assert(scriptRemoteRead("galaxy",true,src)&&src.find("FIRST")!=String::npos);luaStorageRelease();
+ scriptCatalogLoad();assert(scriptCatalogRevision()==2&&!scriptRemoteRead("galaxy",false,src));assert(scriptRemoteRead("rain",false,src));luaStorageRelease();
+ populate(argv[3]);assert(!otaSyncScripts(prepare,msg,sizeof msg));assert(strstr(msg,"quarantined"));
+ // Failure staging a corrected revision must not erase the previous usable bank.
+ populate(argv[4]);SPIFFS.failRename=true;assert(!otaSyncScripts(prepare,msg,sizeof msg));SPIFFS.failRename=false;
+ scriptCatalogLoad();assert(scriptCatalogRevision()==1);assert(scriptRemoteRead("galaxy",false,src)&&src.find("FIRST")!=String::npos);luaStorageRelease();
+ // Even with the quarantined manifest erased, its recorded revision blocks replay.
+ populate(argv[3]);assert(!otaSyncScripts(prepare,msg,sizeof msg));assert(strstr(msg,"Rejected animation revision"));
+ // A newer corrected signed catalog can still install after failed staging.
+ populate(argv[4]);assert(otaSyncScripts(prepare,msg,sizeof msg));scriptCatalogLoad();assert(scriptCatalogRevision()==3&&scriptExtraCount()==0);
+ // Identical source in both signed banks must not be a fallback for itself.
+ SPIFFS.files.clear();scriptCatalogLoad();populate(argv[2]);assert(otaSyncScripts(prepare,msg,sizeof msg));scriptCatalogLoad();populate(argv[3]);assert(otaSyncScripts(prepare,msg,sizeof msg));scriptCatalogLoad();
+ scriptRemoteReject("rain",false);assert(!scriptRemoteRead("rain",false,src)&&!scriptRemoteRead("rain",true,src));assert(scriptRemoteRead("galaxy",false,src));luaStorageRelease();scriptCatalogLoad();assert(!scriptRemoteRead("rain",true,src));
+ // Reinstall the fixture from scratch for independent signature/deletion tests.
+ SPIFFS.files.clear();scriptCatalogLoad();populate(argv[2]);assert(otaSyncScripts(prepare,msg,sizeof msg));scriptCatalogLoad();populate(argv[3]);assert(otaSyncScripts(prepare,msg,sizeof msg));scriptCatalogLoad();assert(scriptCatalogRevision()==2);
  // Replay previous signed revision is rejected.
  populate(argv[2]);assert(!otaSyncScripts(prepare,msg,sizeof msg));assert(scriptCatalogRevision()==2);
  // Signature tampering rejected before touching storage.

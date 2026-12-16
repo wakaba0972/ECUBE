@@ -42,6 +42,16 @@ end)LUA";
  checkFallback("function init() end\nfunction update(dt) if dt>0 then while true do end end end",true);
  checkFallback("function init() local t={} for i=1,100000 do t[i]={i,i,i} end end\nfunction update(dt) end",false);
  checkFallback("function init() end\nfunction update(dt) if dt>0 then error(123) end end",true);
+ // Save a good override, then a delayed-failing one. The old version must
+ // survive both runtime fallback and a new scene instance.
+ const char* goodOverride="function init() end function update(dt) engine.pixel(40,30,1,'@',255,255,255) end";
+ const char* badOverride="local n=0 function init() end function update(dt) n=n+1 if n>12 then error('delayed') end end";
+ assert(luaValidateSource(goodOverride)&&luaValidateSource(badOverride));
+ assert(!luaValidateSource("local n=0 function init() end function update(dt) n=n+1 if n==5 then error('smoke') end end"));
+ assert(luaWriteOverride(0,goodOverride)&&luaWriteOverride(0,badOverride));a=makeRain();assert(a&&a->begin());for(int i=0;i<20;i++){a->update(.033f);a->snapshot();assert(a->healthy());}assert(lit(*a)>0);delete a;
+ assert(luaReadOverride(0,text)&&text==goodOverride);assert(SPIFFS.files.count("/rain.lua.bad"));a=makeRain();assert(a&&a->begin());a->snapshot();assert(lit(*a)>0);delete a;assert(luaRemoveOverride(0));assert(!SPIFFS.files.count("/rain.lua.bad"));
+ // An interrupted override commit retains at least one readable version.
+ assert(luaWriteOverride(0,goodOverride));SPIFFS.renameBudget=1;assert(!luaWriteOverride(0,badOverride));SPIFFS.renameBudget=-1;assert(luaReadOverride(0,text)&&text==goodOverride);assert(luaRemoveOverride(0));
  // Retained geometry and hierarchy propagation.
  {ecube::SceneGraph graph;ecube::Raster r;int root=graph.add(ecube::SceneGraph::GROUP,0,{0,0,0},' ',0,3),child=graph.add(ecube::SceneGraph::BOX,root,{1,1,1},'#',0xffff,3);graph.draw(r);assert(graph.matrices[child-1].m[0][3]==0);graph.get(root)->position.x=3;graph.markDirty(root);graph.draw(r);assert(graph.matrices[child-1].m[0][3]==3);graph.get(root)->visible=false;graph.markDirty(root);graph.draw(r);assert(!graph.visible[child-1]);}
  const char* geometry=R"LUA(local mesh,cloud,t=0,0,0

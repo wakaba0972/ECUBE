@@ -35,7 +35,7 @@ arduino-cli compile --fqbn esp32:esp32:pico32:PartitionScheme=min_spiffs --outpu
 - 切至第 2 頁 Wi-Fi Settings，等待 AP，連到 `ECUBE`，開啟 `192.168.4.1`，點選 **Lua**。
 - 選擇已安裝的場景。首次使用只會自動初始化完全擦空的 128 KiB SPIFFS；若掛載失敗且不是全 FF，不會自動格式化。先按 **Retry mount (keep data)**；如確定不需要原有腳本，再勾選同意並按 **Initialize script storage**。只允許既有 0x3d0000 / 128 KiB 腳本分區，可能清除 Lua 資料，不會擦除 NVS。先備份需保留的腳本。
 - 貼上/編輯 `.lua` 內容，按 Save script override，再按 Run selected slot。Run 會關閉 Wi-Fi 管理頁並開始播放；無需重編譯、OTA 或重啟。
-- 可下載有效腳本、刪除 override 回復遠端簽章版本或內建版本。腳本保存前先在 VM 驗證 init 和短 update；載入或後續執行失敗會嘗試下一個有效來源。Lua 頁面顯示上次 Lua 錯誤、VM 用量、FPS/update/draw 與 SPIFFS 用量，Serial 亦會記錄。
+- 可下載有效腳本、刪除 override 回復遠端簽章版本或內建版本。腳本保存前先在 VM 驗證 init、初始畫面及 8 次正常限制下的 update；載入或後續執行失敗會嘗試下一個有效來源。Lua 頁面顯示上次 Lua 錯誤、VM 用量、FPS/update/draw 與 SPIFFS 用量，Serial 亦會記錄。
 - 每個 script 上限 8,192 bytes。保存採暫存檔、讀回驗證、舊檔備援及 rename；實體斷電一致性仍需實機測試。使用原本 AP-only/POST token 機制，固定 AP 密碼不是強安全邊界；只載入自己信任的腳本，請勿開放給 Internet。
 
 ### GitHub 遠端腳本同步（不需要韌體 OTA）
@@ -44,7 +44,7 @@ arduino-cli compile --fqbn esp32:esp32:pico32:PartitionScheme=min_spiffs --outpu
 2. `git add animations/`、`git commit -m "Update Lua animations"`、`git pull --rebase origin main`、`git push origin main`。不改 Version.h、不打 tag、不執行韌體編譯。純 Lua 變更觸發 `.github/workflows/animations.yml`，測試腳本、使用原本 ECUBE_OTA_SIGNING_KEY 簽署 `ota/animations.json`，並把目錄提交至 main。不要手動修改簽章 JSON。
 3. 裝置於開機或台灣時間午夜先檢查 Firmware；若沒有新韌體才同步 Lua，失敗沿用既有五分鐘重試。也可以在 Web Lua 頁面按 **Sync Animations**（只同步 Lua，不安裝韌體）。新目錄生效後不重啟裝置；會重新載入目前場景，找不到該 ID 時回到預設頁。
 4. 新增的動態頁會出現在 Lua 管理頁及導航列表。Animation Pages 可調整下載頁彼此的順序、隱藏下載頁或設為開機預設。原有五個 ID 及 NVS cfg8 保持不變；新增頁的偏好另存在 ecube-scripts/order1，按 ID 保存。下載頁跟在內建頁之後，Wi-Fi 固定第二頁。簽章目錄移除的內建頁不再自動導航；若所有頁均隱藏/移除，Rain 仍作復原頁。
-5. 同步採 ECDSA P-256 + SHA-256、硬體與 Engine API 2–4 驗證（新目錄為 API 4）、不可變 Git commit URL、拒絕低於本機有效 revision 的索引。未變更檔案從舊 bank 複製，不重新下載。下載至非作用中 SPIFFS bank，驗證內容及 VM 初始執行，讀回驗證後最後提交簽章目錄。開機驗證完整 bank；失敗保留原有效 bank。保留前一個完整 bank 作執行回退。SPIFFS 空間不足則同步失敗，原 bank 保留；local overrides 也占空間。全分區毀損時只剩韌體內建備援，不保證所有斷電時序均可恢復。
+5. 同步採 ECDSA P-256 + SHA-256、硬體與 Engine API 2–4 驗證（新目錄為 API 4）、不可變 Git commit URL、拒絕低於本機有效 revision 的索引。未變更檔案從舊 bank 複製，不重新下載。通常下載至非作用中 SPIFFS bank；若目前 bank 有隔離腳本而存在上一個 bank，則保護上一個 bank，改寫目前有問題的 bank。驗證內容及 VM 初始與短期執行，讀回驗證後最後提交簽章目錄，再驗證完整 bank。開機驗證完整 bank；失敗保留原有效 bank。保留前一個完整 bank 作執行回退。SPIFFS 空間不足則同步失敗，原 bank 保留；local overrides 也占空間。全分區毀損時只剩韌體內建備援，不保證所有斷電時序均可恢復。
 
 Firmware OTA 優先、只用於系統/C++ 引擎/內建備援改版。遠端 Lua 腳本不需 OTA App 分區或重啟。固定上限是為無 PSRAM 的 PICO-D4；並非無限制下載。
 
@@ -52,7 +52,7 @@ Firmware OTA 優先、只用於系統/C++ 引擎/內建備援改版。遠端 Lua
 
 `Config.h` 預設 `ECUBE_LUA_SD_ENABLED 0`，因實際 SD GPIO 未確認。確認實體接線後啟用並設定四個 GPIO；使用 HSPI（不同於 LCD 的 SPI3，LCD 沒有 CS，不可直接共用該 bus）。請避免 Flash、IMU、LCD 腳位以及會造成開機問題的 strapping pins。將腳本放入 SD 的 `/animations/`，檔名與專案 `animations/*.lua` 相同。
 
-載入順序：SPIFFS 本機 override → 目前簽章遠端腳本 → 前一有效簽章腳本 → SD 同名檔（如果啟用且成功讀取）→ 內建腳本。動態頁無內建備援時會跳到其他動畫或顯示 Lua 錯誤；被刪除的 ID 不從舊 catalog 復活。Web 編輯/下載管理的是 SPIFFS 或內建版本，不會寫 SD；刪除 SPIFFS override 後，若 SD 有同名檔會使用 SD。重新選擇場景即可載入修改的腳本。SD 驅動/接線未經實機測試。
+載入順序：SPIFFS 本機 override → 前一份本機 override (.bak) → 目前簽章遠端腳本 → 前一有效簽章腳本 → SD 同名檔（如果啟用且成功讀取）→ 內建腳本。動態頁無內建備援時會跳到其他動畫或顯示 Lua 錯誤；被刪除的 ID 不從舊 catalog 復活。Web 編輯/下載管理的是 SPIFFS 或內建版本，不會寫 SD；刪除 SPIFFS override 後，若 SD 有同名檔會使用 SD。重新選擇場景即可載入修改的腳本。SD 驅動/接線未經實機測試。
 
 ### 修改韌體內建腳本
 
@@ -97,4 +97,4 @@ Lua VM 單實例、場景切換釋放；allocator 上限 72 KiB（不含原生�
 
 ## Phase 1 R3
 
-See [docs/PHASE1_R3.md](docs/PHASE1_R3.md) for changes, real-device R2 observations, host tests and remaining acceptance checks. Current build ID: `phase1-r3`.
+See [docs/PHASE1_R3.md](docs/PHASE1_R3.md) for changes, real-device R2 observations, host tests and remaining acceptance checks. Historical R3 build ID: `phase1-r3`. Current build ID: `phase2.1-r1`; see [docs/PHASE2_1.md](docs/PHASE2_1.md) for recovery behavior and device acceptance.

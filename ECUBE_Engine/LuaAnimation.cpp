@@ -98,9 +98,28 @@ size_t luaStorageCapacity(){
 #endif
 }
 const char* luaBuiltin(int slot){return slot>=0&&slot<5?embeddedScripts[slot]:"";}
-bool luaReadOverride(int slot,String& out){if(!slotOK(slot)||!luaStorageBegin())return false;String path=pathFor(slot);File f=SPIFFS.open(path,"r");if(!f)f=SPIFFS.open(path+".bak","r");return readText(f,out);}
-bool luaWriteOverride(int slot,const String& src){if(!slotOK(slot)||!src.length()||src.length()>LUA_SCRIPT_MAX||memchr(src.c_str(),0,src.length())||!luaStorageBegin())return false;String p=pathFor(slot),tmp=p+".tmp",bak=p+".bak";SPIFFS.remove(tmp);File f=SPIFFS.open(tmp,"w");if(!f)return false;size_t n=f.write((const uint8_t*)src.c_str(),src.length());f.flush();f.close();if(n!=src.length()){SPIFFS.remove(tmp);return false;}String check;{File verify=SPIFFS.open(tmp,"r");if(!readText(verify,check)||check!=src){verify.close();SPIFFS.remove(tmp);return false;}}if(SPIFFS.exists(p)){SPIFFS.remove(bak);if(!SPIFFS.rename(p,bak)){SPIFFS.remove(tmp);return false;}}if(!SPIFFS.rename(tmp,p)){if(!SPIFFS.exists(p))SPIFFS.rename(bak,p);return false;}SPIFFS.remove(bak);return true;}
-bool luaRemoveOverride(int slot){if(!slotOK(slot)||!luaStorageBegin())return false;String p=pathFor(slot);bool ok=!SPIFFS.exists(p)||SPIFFS.remove(p);String b=p+".bak";return (!SPIFFS.exists(b)||SPIFFS.remove(b))&&ok;}
+namespace {
+bool readOverrideVersion(int slot,bool previous,String& out){if(!slotOK(slot)||!luaStorageBegin())return false;String p=pathFor(slot);if(previous)p+=".bak";File f=SPIFFS.open(p,"r");return readText(f,out);}
+void rejectOverrideVersion(int slot,bool previous){
+ if(!slotOK(slot)||!luaStorageBegin())return;
+ String p=pathFor(slot);if(previous)p+=".bak";String bad=pathFor(slot)+".bad";
+ // Keep one rejected script for recovery/diagnostics; never replace the backup
+ // when rejecting a new override. If storage fails, runtime still falls back.
+ if(SPIFFS.exists(p)){SPIFFS.remove(bad);bool ok=SPIFFS.rename(p,bad);Serial.printf("Lua %s: %s override rejected (%s)\n",luaSceneId(slot),previous?"previous":"current",ok?"saved as .bad":"storage rename failed");}
+ luaStorageRelease();
+}
+}
+bool luaReadOverride(int slot,String& out){return readOverrideVersion(slot,false,out)||readOverrideVersion(slot,true,out);}
+bool luaWriteOverride(int slot,const String& src){
+ if(!slotOK(slot)||!src.length()||src.length()>LUA_SCRIPT_MAX||memchr(src.c_str(),0,src.length())||!luaStorageBegin())return false;
+ String p=pathFor(slot),tmp=p+".tmp",bak=p+".bak";SPIFFS.remove(tmp);File f=SPIFFS.open(tmp,"w");if(!f)return false;size_t n=f.write((const uint8_t*)src.c_str(),src.length());f.flush();f.close();if(n!=src.length()){SPIFFS.remove(tmp);return false;}
+ String check;{File verify=SPIFFS.open(tmp,"r");if(!readText(verify,check)||check!=src){verify.close();SPIFFS.remove(tmp);return false;}}
+ if(SPIFFS.exists(p)){if(SPIFFS.exists(bak)&&!SPIFFS.remove(bak)){SPIFFS.remove(tmp);return false;}if(!SPIFFS.rename(p,bak)){SPIFFS.remove(tmp);return false;}}
+ if(!SPIFFS.rename(tmp,p)){if(!SPIFFS.exists(p)&&SPIFFS.exists(bak))SPIFFS.rename(bak,p);return false;}
+ // Retain the previous version until the next successful save or explicit delete.
+ return true;
+}
+bool luaRemoveOverride(int slot){if(!slotOK(slot)||!luaStorageBegin())return false;String p=pathFor(slot);bool ok=true;for(const char* suffix:{"",".bak",".bad",".tmp"}){String f=p+suffix;if(SPIFFS.exists(f)&&!SPIFFS.remove(f))ok=false;}return ok;}
 bool luaReadEffective(int slot,String& out){if(!slotOK(slot))return false;if(luaReadOverride(slot,out)||scriptRemoteRead(luaSceneId(slot),false,out)||scriptRemoteRead(luaSceneId(slot),true,out))return true;out=luaBuiltin(slot);return out.length()>0;}
 namespace {
 constexpr size_t VM_LIMIT=72*1024; constexpr unsigned MAX_GLYPHS=320;
@@ -114,12 +133,12 @@ class LuaAnimation final:public Animation {
  GlyphFrame* glyphs=nullptr;const GlyphFrame* visibleGlyphs=nullptr;
  ecube::SceneGraph* graph=nullptr;ecube::Emitter* emitters[4]{};
  unsigned count=0,viewCount=0,calls=0;uint8_t mask[94][12]{};
- lua_State* L=nullptr;size_t bytes=0;int slot;int64_t deadline=0;unsigned ticks=0;bool failed=false;int sourceStage=-1;bool initial=false,building=false,timedOut=false,fresh=true;unsigned lod=0,slow=0,fast=0,timeouts=0,dropped=0;size_t peakVM=0;float runtimeMs=0;uint32_t surfaceUs=0,indexedUs=0,cloudUs=0,screenUs=0,retainedUs=0,particleUs=0,immediateUs=0,gcUs=0;unsigned retainedOps=0;
+ lua_State* L=nullptr;size_t bytes=0;int slot;int64_t deadline=0;unsigned ticks=0;bool failed=false,transientFailure=false,allocatorFailed=false;int sourceStage=-1;bool initial=false,building=false,timedOut=false,fresh=true;unsigned lod=0,slow=0,fast=0,timeouts=0,dropped=0;size_t peakVM=0;float runtimeMs=0;uint32_t surfaceUs=0,indexedUs=0,cloudUs=0,screenUs=0,retainedUs=0,particleUs=0,immediateUs=0,gcUs=0;unsigned retainedOps=0;
  struct IndexedScratch{ecube::Vec v[128];ecube::Projected q[128];};IndexedScratch* indexedScratch=nullptr;
  static LuaAnimation& self(lua_State* l){return **(LuaAnimation**)lua_getextraspace(l);}
- static void* alloc(void* ud,void* ptr,size_t old,size_t n){auto& s=*static_cast<LuaAnimation*>(ud);if(!ptr)old=0;if(!n){free(ptr);s.bytes-=old;return nullptr;}if(n>old&&(s.bytes>VM_LIMIT||n-old>VM_LIMIT-s.bytes))return nullptr;void* q=realloc(ptr,n);if(q){s.bytes=s.bytes-old+n;if(s.bytes>s.peakVM)s.peakVM=s.bytes;}return q;}
+ static void* alloc(void* ud,void* ptr,size_t old,size_t n){auto& s=*static_cast<LuaAnimation*>(ud);if(!ptr)old=0;if(!n){free(ptr);s.bytes-=old;return nullptr;}if(n>old&&(s.bytes>VM_LIMIT||n-old>VM_LIMIT-s.bytes))return nullptr;void* q=realloc(ptr,n);if(q){s.bytes=s.bytes-old+n;if(s.bytes>s.peakVM)s.peakVM=s.bytes;}else s.allocatorFailed=true;return q;}
  static void hook(lua_State* l,lua_Debug*){auto& s=self(l);if(++s.ticks>(s.initial?2400u:1200u))luaL_error(l,"script instruction limit exceeded");if(esp_timer_get_time()>s.deadline){s.timedOut=true;luaL_error(l,"script frame deadline exceeded");}}
- void limit(bool init){ticks=0;calls=0;surfaceUs=indexedUs=cloudUs=screenUs=retainedUs=particleUs=immediateUs=gcUs=0;retainedOps=0;initial=init;timedOut=false;deadline=esp_timer_get_time()+(init?800000:160000);lua_sethook(L,hook,LUA_MASKCOUNT,250);}
+ void limit(bool init){ticks=0;calls=0;surfaceUs=indexedUs=cloudUs=screenUs=retainedUs=particleUs=immediateUs=gcUs=0;retainedOps=0;initial=init;timedOut=false;transientFailure=allocatorFailed=false;deadline=esp_timer_get_time()+(init?800000:160000);lua_sethook(L,hook,LUA_MASKCOUNT,250);}
  static float num(lua_State* l,int i,float lo=-100,float hi=100){lua_Number v=luaL_checknumber(l,i);if(!isfinite(v)||v<lo||v>hi)luaL_argerror(l,i,"number outside engine range");return float(v);}
  static int integer(lua_State* l,int i,int lo,int hi){lua_Integer n=luaL_checkinteger(l,i);if(n<lo||n>hi)luaL_argerror(l,i,"integer outside engine range");return int(n);}
  static ecube::Vec vec(lua_State* l,int i){return {num(l,i),num(l,i+1),num(l,i+2)};}
@@ -251,7 +270,11 @@ class LuaAnimation final:public Animation {
   const luaL_Reg api[]={{"path_tail",pathTail},{"group_record",groupRecord},{"group_draw",groupDraw},{"group_instances",groupInstances},{"node_group",nodeGroup},{"node_material",nodeMaterial},{"screen_field_new",screenNew},{"screen_field_set",screenSet},{"screen_field_draw",screenDraw},{"fall_draw",fallDraw},{"stamp_new",stampNew},{"stamp_set",stampSet},{"stamp_draw",stampDraw},{"heightfield",heightfield},{"cloud_new",cloudNew},{"cloud_set",cloudSet},{"cloud_draw",cloudDraw},{"indexed_new",indexedNew},{"indexed_vertex",indexedVertex},{"indexed_face",indexedFace},{"indexed_draw",indexedDraw},{"pixel",pixel},{"rect",rect},{"camera",camera},{"point",point},{"line",line},{"triangle",tri},{"box",box},{"frustum",frustum},{"sphere",sphere},{"lathe",lathe},{"buffer",bufferNew},{"model",model},{"reset_model",resetModel},{"mesh",mesh},{"polyline",polyline},{"disc",disc},{"biased_point",biasedPoint},{"glyph",drawGlyph},{"light",light},{"node",node},{"transform",transform},{"visible",visibility},{"draw_scene",drawScene},{"emitter",emitter},{"particles",particles},{"emitter_origin",emitterOrigin},{"noise",noise},{"capsule_hit",capsuleHit},{"tilt",tilt},{nullptr,nullptr}};luaL_newlib(l,api);lua_setglobal(l,"engine");return 0;}
  static int invoke(lua_State* l,const char* name){lua_getglobal(l,name);if(!lua_isfunction(l,-1))return luaL_error(l,"missing function %s",name);lua_pushvalue(l,1);lua_call(l,1,0);return 0;}
  static int invokeInit(lua_State* l){return invoke(l,"init");}static int invokeUpdate(lua_State* l){return invoke(l,"update");}
- bool report(int rc){if(rc==LUA_OK)return true;const char* message=lua_type(L,-1)==LUA_TSTRING?lua_tostring(L,-1):"non-string error";snprintf(errorText,sizeof errorText,"Lua %s: %s",luaSceneId(slot),message?message:"unknown error");Serial.println(errorText);lua_settop(L,0);return false;}
+ bool report(int rc){if(rc==LUA_OK)return true;const char* message=lua_type(L,-1)==LUA_TSTRING?lua_tostring(L,-1):"non-string error";
+  // A system-heap allocation failure can be transient (e.g. Wi-Fi startup).
+  // The deterministic VM quota remains a script failure; do not persist a
+  // rejection solely because the device was temporarily short of RAM.
+  transientFailure=(rc==LUA_ERRMEM&&allocatorFailed)||(message&&strstr(message,"allocation failed"));snprintf(errorText,sizeof errorText,"Lua %s: %s",luaSceneId(slot),message?message:"unknown error");Serial.println(errorText);lua_settop(L,0);return false;}
  bool run(const char* name,float dt,bool init=false){limit(init);building=name[0]=='i';int64_t start=esp_timer_get_time();lua_pushcfunction(L,name[0]=='i'?invokeInit:invokeUpdate);lua_pushnumber(L,dt);bool ok=report(lua_pcall(L,1,0,0));building=false;runtimeMs=(esp_timer_get_time()-start)*.001f;
   if(ok&&((raster&&raster->saturated)||esp_timer_get_time()>deadline)){timedOut=true;snprintf(errorText,sizeof errorText,"Lua %s: native frame work/deadline exceeded",luaSceneId(slot));Serial.println(errorText);ok=false;}
   // Incremental GC stays enabled. Persistent geometry prevents large per-frame
@@ -259,14 +282,27 @@ class LuaAnimation final:public Animation {
   if(ok&&!init&&runtimeMs<18.f&&bytes>VM_LIMIT*3/4){int64_t gcStart=esp_timer_get_time();lua_gc(L,LUA_GCSTEP,2);gcUs=uint32_t(esp_timer_get_time()-gcStart);runtimeMs+=gcUs*.001f;}
   return ok; }
  void closeVM(){capture=nullptr;if(L){lua_close(L);L=nullptr;}bytes=0;delete indexedScratch;indexedScratch=nullptr;delete graph;graph=nullptr;for(auto& e:emitters){delete e;e=nullptr;}}
- bool start(const char* src,size_t len){closeVM();clearFrame();if(raster){raster->camera(0,0,10,340,0);raster->light({.35f,.84f,-.41f},.62f);}L=lua_newstate(alloc,this);if(!L)return false;*(LuaAnimation**)lua_getextraspace(L)=this;limit(true);lua_pushcfunction(L,bootstrap);if(!report(lua_pcall(L,0,0,0)))return false;if(!report(luaL_loadbufferx(L,src,len,luaSceneId(slot),"t")))return false;limit(true);if(!report(lua_pcall(L,0,0,0))||!run("init",0,true))return false;clearFrame();lua_gc(L,LUA_GCINC,150,200,10);return run("update",0,true);}
+ bool start(const char* src,size_t len){closeVM();clearFrame();if(raster){raster->camera(0,0,10,340,0);raster->light({.35f,.84f,-.41f},.62f);}transientFailure=allocatorFailed=false;L=lua_newstate(alloc,this);if(!L){transientFailure=true;Serial.println("Lua VM allocation failed; trying another source");return false;}*(LuaAnimation**)lua_getextraspace(L)=this;limit(true);lua_pushcfunction(L,bootstrap);if(!report(lua_pcall(L,0,0,0)))return false;if(!report(luaL_loadbufferx(L,src,len,luaSceneId(slot),"t")))return false;limit(true);if(!report(lua_pcall(L,0,0,0))||!run("init",0,true))return false;clearFrame();lua_gc(L,LUA_GCINC,150,200,10);return run("update",0,true);}
  public:
  explicit LuaAnimation(int s):slot(s){}~LuaAnimation()override{closeVM();delete raster;delete glyphs;}
  bool begin()override{for(int c=33;c<=126;c++){const uint8_t* src=glyphLevel0+(c-32)*18;for(int y=0;y<4;y++)for(int x=0;x<3;x++){int sum=0,mx=2-x;for(int sy=0;sy<7;sy++)for(int sx=0;sx<5;sx++){int wx=min((mx+1)*5,(sx+1)*3)-max(mx*5,sx*3),wy=min((y+1)*7,(sy+1)*4)-max(y*7,sy*4);if(wx>0&&wy>0)sum+=wx*wy*smoothglyph::coverage(src,sy*5+sx);}mask[c-33][y*3+x]=(sum+17)/35;}}
   return nextSource();}
- bool nextSource(){while(++sourceStage<=4){String text;bool have=false;switch(sourceStage){case 0:have=luaReadOverride(slot,text);break;case 1:have=scriptRemoteRead(luaSceneId(slot),false,text);break;case 2:have=scriptRemoteRead(luaSceneId(slot),true,text);break;case 3:have=readSD(slot,text);break;case 4:{const char* p=luaBuiltin(slot);if(*p&&start(p,strlen(p))){Serial.printf("Lua %s: built-in VM=%u bytes\n",luaSceneId(slot),unsigned(bytes));return true;}break;}}
- luaStorageRelease();if(have&&start(text.c_str(),text.length())){Serial.printf("Lua %s: %s, VM=%u bytes\n",luaSceneId(slot),sourceStage==0?"override":sourceStage==1?"signed remote":sourceStage==2?"previous signed":"SD",unsigned(bytes));return true;}if(have)Serial.println("Lua source rejected; trying fallback");}closeVM();return false;}
- bool validate(const String& src){if(!start(src.c_str(),src.length()))return false;clearFrame();return run("update",.033f,true);}
+ // Source order is stable for a scene instance. Recovery never retries a
+ // failed source in the same instance and closes the VM before loading more data.
+ enum SourceStage { LOCAL=0,LOCAL_PREVIOUS,REMOTE,REMOTE_PREVIOUS,SD_SOURCE,BUILTIN };
+ void rejectSource(){if(transientFailure){Serial.println("Lua: temporary allocation failure; source retained for a later retry");return;}switch(sourceStage){case LOCAL:rejectOverrideVersion(slot,false);break;case LOCAL_PREVIOUS:rejectOverrideVersion(slot,true);break;case REMOTE:scriptRemoteReject(luaSceneId(slot),false);break;case REMOTE_PREVIOUS:scriptRemoteReject(luaSceneId(slot),true);break;default:break;}}
+ bool nextSource(){closeVM();while(++sourceStage<=BUILTIN){
+  String text;bool have=false;const char* label="";
+  switch(sourceStage){case LOCAL:have=readOverrideVersion(slot,false,text);label="override";break;case LOCAL_PREVIOUS:have=readOverrideVersion(slot,true,text);label="previous override";break;case REMOTE:have=scriptRemoteRead(luaSceneId(slot),false,text);label="signed remote";break;case REMOTE_PREVIOUS:have=scriptRemoteRead(luaSceneId(slot),true,text);label="previous signed";break;case SD_SOURCE:have=readSD(slot,text);label="SD";break;case BUILTIN:break;}
+  luaStorageRelease();lod=slow=fast=timeouts=0;if(raster)raster->lod=0;
+  if(sourceStage==BUILTIN){const char* p=luaBuiltin(slot);if(*p&&start(p,strlen(p))){Serial.printf("Lua %s: built-in VM=%u bytes\n",luaSceneId(slot),unsigned(bytes));return true;}}
+  else if(have){if(start(text.c_str(),text.length())){Serial.printf("Lua %s: %s, VM=%u bytes\n",luaSceneId(slot),label,unsigned(bytes));return true;}closeVM();rejectSource();Serial.println("Lua source rejected; trying fallback");}
+ }
+ closeVM();return false;}
+ bool validate(const String& src){if(!start(src.c_str(),src.length()))return false;
+  // Exercise nonzero dt and ordinary frame limits, not just a permissive init
+  // frame. This is a smoke test; delayed failures are handled during playback.
+  for(int i=0;i<8;i++){clearFrame();if(!run("update",.033f))return false;}return true;}
  bool frameReady()const override{return fresh;}
  bool healthy()const override{return !failed;}
  void update(float dt)override{
@@ -282,6 +318,7 @@ class LuaAnimation final:public Animation {
   if(timedOut&&++timeouts<=3){if(lod<2)++lod;slow=fast=0;Serial.printf("Lua recovery: %s dropped=%u LOD=%u attempt=%u/3\n",luaSceneId(slot),dropped,lod,timeouts);return;}
   // Never publish a partially rendered frame. Try the next trusted source
   // once per source stage, then let the main core move to a usable scene.
+  closeVM();rejectSource();
   if(nextSource()){fresh=true;timeouts=0;slow=fast=0;return;}
   failed=true;closeVM();Serial.printf("Lua %s: exhausted sources, switching scene\n",luaSceneId(slot));
  }

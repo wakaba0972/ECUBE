@@ -1,0 +1,14 @@
+SPIFFS: partition=0x3d0000 size=131072 heap=200000
+SPIFFS mount failed, nonblank data retained; retry or confirm Initialize in Lua page
+SPIFFS: partition=0x3d0000 size=131072 heap=200000
+Mounted: 3 / 131072 bytes
+Unexpected/missing SPIFFS partition; expected 0x3d0000 / 128 KiB
+SPIFFS: partition=0x3d0000 size=131072 heap=200000
+SPIFFS raw partition read failed; no format attempted
+SPIFFS: partition=0x3d0000 size=131072 heap=200000
+SPIFFS: explicitly authorized initialization of script partition
+Mounted: 0 / 131072 bytes
+SPIFFS: partition=0x3d0000 size=131072 heap=200000
+SPIFFS: provisioning erased script partition
+Mounted: 0 / 131072 bytes
+SPIFFS mount policy: preserve nonblank, cooldown, retry, refuse unexpected partition/read error, confirmed format, blank auto-provision passed (mock)

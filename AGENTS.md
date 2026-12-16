@@ -167,3 +167,10 @@ Use `docs/LUA_API.md` API 4 and `examples/retained_orbit.lua`. Prefer reusable g
 ## Phase 1 R3
 
 See `docs/PHASE1_R3.md`. Shared raster one-cell fast path must preserve edge/depth/counter equivalence. Keep API 4 and avoid animation-specific native bindings.
+
+## Phase 2.1 — distribution and failure recovery
+
+- Current test build `phase2.1-r1`, firmware 1.0/100 and Lua API 4 unchanged. Use `docs/PHASE2_1.md` for exact recovery semantics and test procedure. Do not start a firmware release or push Lua assets without explicit permission.
+- Keep one prior local override (`.bak`) and retain a rejected local file as `.bad` when possible. Validate init plus eight ordinary update frames; delayed errors must still be contained at runtime. Failed signed content is quarantined by digest in small SPIFFS records; identical source in either loaded bank cannot serve as its own fallback. Reject older catalog revisions and preserve the previous bank when staging a correction to a quarantined active bank. The worker may only read/write script storage when the network owner is not writing; the existing prepare/join handshake must precede staging.
+- A successful source fallback is not a firmware rollback, and host-mocked storage failures are not physical power-loss proof. Do not claim 24h stability, device FPS, actual GitHub delivery or flash-size validation without measurements. Do not change the 80x60 renderer, partition table, NVS schema, Wi-Fi playback policy, public key or existing scripts for this stage.
+- `examples/remote_sync_probe.lua` is intentionally outside `animations/`; it can be copied into the release directory for an authorized manual add/change/delete test. PC preview is out of scope.

@@ -12,13 +12,13 @@ struct File {
 };
 struct FS {
  std::map<std::string,std::string> files;bool available=true;bool mounted=false;
- int mountAttempts=0,formatAttempts=0;bool formatAllowed=true;
+ int mountAttempts=0,formatAttempts=0;bool formatAllowed=true;bool failRename=false;int renameBudget=-1;
  bool begin(bool format,const char*,int,const char*){++mountAttempts;if(!available&&format){++formatAttempts;if(formatAllowed){available=true;files.clear();}}mounted=available;return mounted;}
  size_t totalBytes(){return 131072;}size_t usedBytes(){size_t n=0;for(const auto& f:files)n+=f.second.size();return n;}
  void end(){mounted=false;}
  File open(const String& path,const char* mode){File f;if(!mounted)return f;if(mode[0]=='w'){files[path].clear();f.data=&files[path];}else if(files.count(path))f.data=&files[path];return f;}
  bool exists(const String& path){return mounted&&files.count(path);}
  bool remove(const String& path){return mounted&&files.erase(path);}
- bool rename(const String& a,const String& b){if(!mounted||!files.count(a)||files.count(b))return false;files[b]=files[a];files.erase(a);return true;}
+ bool rename(const String& a,const String& b){if(failRename||renameBudget==0||!mounted||!files.count(a)||files.count(b))return false;if(renameBudget>0)--renameBudget;files[b]=files[a];files.erase(a);return true;}
 };
 extern FS SPIFFS;

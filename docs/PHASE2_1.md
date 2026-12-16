@@ -1,0 +1,39 @@
+# Phase 2.1 R1 — Lua distribution and recovery
+
+Firmware version/build: **1.0 / 100**; build ID `phase2.1-r1`; Lua Engine API 4 (signed catalogs 2–4). Based on the supplied Phase 1 R3 ZIP. This is a USB/CI test source delivery, not a published OTA release. No signing key, signed production catalog, flash partition, NVS schema, renderer, five shipped scripts, or network playback mode was changed. No PC previewer.
+
+## Behavior
+
+- Existing signed GitHub catalog / SHA-256 / immutable commit / verified HTTPS path remains authoritative. Each staged script is validated with init, initial update, and eight normal-budget updates. This is a finite smoke test, not proof that a script can never fail later.
+- The manifest remains the final publication step; the committed bank is revalidated before reporting success. When an active bank contains a quarantined script and a previous verified bank exists, recovery staging rewrites the problematic active bank, preserving the previous bank if the update fails. In that case a failed staging operation can restore the previous catalog **as a whole** on the next reload, including membership of extra pages. In ordinary runtime fallback only the failing source is rejected.
+- Local override replacement keeps one previous file `.bak` rather than deleting it immediately. A failed local source is moved to `.bad` if storage allows. The old file is not necessarily a long-duration tested version, just the previous saved version. Delete local override removes current, backup, rejected and temporary files. A new save may replace the previous backup. Retained files consume SPIFFS space.
+- A signed source that fails during initialization or playback is quarantined with its signed SHA-256 digest and revision in a small `.bad` record. Subsequent selection and reboot skip the rejected source when the record is intact; matching source in either verified bank is skipped. A corrected, newer signed catalog is needed to install changed source. The highest recorded rejected revision helps prevent a replay after interrupted recovery staging. Records are local recovery hints, not a cryptographic anti-rollback boundary or an unbounded history of all prior digests. Existing cryptographic verification is still mandatory. On a marker-write failure the current session uses RAM rejection flags; persistent rejection cannot be guaranteed. System allocation failures are treated as potentially transient and are not persistently quarantined; script quota failures are still handled as script failures.
+- Source preference: local override -> previous local override -> current signed -> previous signed -> optional SD -> embedded. A source that fails is closed before loading another VM, with existing snapshot publication discipline. An extra animation without any usable source is skipped by the existing scene-switch logic. A runtime deadline may trigger existing LOD retries before rejection. This is script isolation, not full protection against engine/driver bugs, hardware brownouts or hostile native code. SD remains disabled pending verified hardware pins.
+
+## Actual host validation
+
+See `PHASE2_1_*` logs. Compiled the real engine against the installed desktop Lua 5.4 shared library with matching local-only ABI declarations (64-bit numbers, not included in the ZIP). Ran five built-ins for 25,200 frames; tested current/previous local overrides, delayed failure, error, instruction and memory quotas, unchanged snapshot on rejected frame, failed override rename, API4 example, remote mock fallback and the new sync probe. ASan/UBSan passed for compiled host engine code, not shared Lua internals. The actual production catalog C++ block passed ECDSA/SHA-256 tests with OpenSSL and fake HTTP/SPIFFS: revisions, reuse, removal, tamper/replay rejection, runtime rejection persistence, identical digest fallback prevention, failed recovery staging, subsequent corrected revision. NVS migration, OTA schedule and SPIFFS initialization policy host tests passed. No actual flash power-cut test.
+
+The environment lacks Arduino CLI/ESP32 toolchain. `prepare_lua.py` failed to download pinned Lua 5.4.9 due to DNS/network; official LUA_32BITS=1 source build not exercised here. Device compilation, OTA slot size, FPS/heap, real HTTPS delivery, SPIFFS power-loss durability and 24h stability are still acceptance checks. No host timing is an ESP32 FPS forecast.
+
+## Device acceptance (do not overwrite production history)
+
+1. Unzip to a clean folder. Copy the **existing** `ECUBE_Engine/OtaPublicKey.h`; do not generate a replacement key. If integrating into a Git repository, preserve `.git`, existing signed `ota/*.json`, keys, and user changes. Run `python scripts/prepare_lua.py`, compile for `esp32:esp32:pico32:PartitionScheme=min_spiffs` (Arduino ESP32 3.3.12), verify binary <= 1,966,080 bytes, then USB flash with Erase All Flash disabled. Do not reinitialize a working SPIFFS partition. Serial must show `Engine build: phase2.1-r1 | Lua API 4` and `[ OK ] Script storage`.
+2. Verify all five built-in animations, including grown Christmas and Santa/Snow Globe, and check FPS/heap/last error. Do not treat previous R3 logs as this build's measurements.
+3. Local override recovery: on a test slot save a known good script, then save the following script and run it. It passes the short validation but fails after approximately one second. Expect a `current override rejected` message, followed by `previous override`, with no device reboot. Re-enter the slot, reboot, and confirm the previous source still plays. Delete the test override to restore distributed source. **Back up any needed existing override before testing.**
+
+```lua
+local n=0
+function init() n=0 end
+function update(dt)
+    n=n+1
+    engine.pixel(40,30,100,'@',255,200,80)
+    if n>30 then error('phase2 recovery test') end
+end
+```
+
+4. GitHub sync: when authorized to publish to the configured repo, copy `examples/remote_sync_probe.lua` into `animations/remote_sync_probe.lua`. Commit and push only that Lua change to main; wait for the existing `animations.yml` workflow to succeed (requires the existing signing secret and matching public key). It generates `ota/animations.json` with a new revision. Do not create a firmware tag. On the device Web → Lua → **Sync Animations**, confirm a new revision and dynamic page, run it, and verify that firmware version/build ID is unchanged. Change a color in the probe Lua and publish again; verify it changes on sync. Delete the probe from `animations/` and publish again; verify removal. A 404 before first catalog publication is not an end-to-end success.
+5. Optional signed runtime recovery test, **only on a dedicated test device/repo or authorized controlled release**: publish a good probe, then a delayed-error revision with the same ID. Confirm quarantine, prior signed fallback, reboot persistence, and recovery after publishing corrected content with a higher revision. Do not deliberately publish broken scripts to an unattended gift/production device. If the catalog is full, first remove unused test assets; do not format SPIFFS as routine cleanup.
+6. Run long-duration/cycling/power-loss tests with physical recovery available. Do not infer power-loss robustness from the mocked rename failures. If a device logs temporary allocation failure, retry offline and record heap. AP + simultaneous animation remains a separate later evaluation.
+
+Capacity unchanged: 8,192 bytes/script, 40 KiB per signed set, max 5 extra IDs. Existing five scripts occupy 28,340 bytes of that script-content budget. Actual SPIFFS space is lower than its raw partition capacity and includes two banks, catalogs, local backup/rejected files and filesystem overhead. A full filesystem should fail staging without destroying the preserved bank; this needs physical verification.
