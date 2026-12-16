@@ -172,3 +172,6 @@ Replaces Gift Cat in the same menu slot with a floppy-eared puppy, red collar, g
 
 ## v0.84 — Border Collie
 Gift Dog retains its stable ID. Lid clears before puppy rises, then puppy hops forward above the rim and lands in front. Black-and-white coat, chest ruff, separate legs, feathered white-tipped tail and red collar.
+
+## v0.85 — Relaxed Border Collie
+Continuous seated adult-proportioned collie, relaxed eyes, smile, collar, wagging tail and floating hearts. No gift-box sequence. Stable gift_dog ID retained.
