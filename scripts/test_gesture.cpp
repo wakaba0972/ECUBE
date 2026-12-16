@@ -18,5 +18,12 @@ int main(){
  fresh();hold(true,0,16,8);tick(true,0,0,false);hold(true,0,16,40);tick(true,0,0);hold(true,0,16,17,E::Right);
  // Neutral re-arm after reset; timer wraps safely.
  g=Gesture();t=0xffffff00u;tick(true,0,0);hold(true,0,-16,17,E::Left);g.reset();tick(true,0,0);hold(true,0,16,16);hold(true,0,16,1,E::Right);
+ // Dog short tilt and gradual return pet once; long tilt exits.
+ g=Gesture();t=0;
+ auto dog=[&](float p){t+=25;return g.poll(false,true,p,0,0,t,true);};
+ assert(dog(0)==E::None);for(int i=0;i<9;++i)assert(dog(-25)==E::None);
+ assert(dog(-18)==E::None);assert(dog(0)==E::Pet);assert(dog(0)==E::None);
+ for(int i=0;i<48;++i)assert(dog(-25)==E::None);assert(dog(-25)==E::Exit);
+ assert(dog(0)==E::None);
  puts("Gesture: 16 degree browse, 400 ms hold, no cooldown, direction changes, neutral gate and timer wrap passed");
 }
