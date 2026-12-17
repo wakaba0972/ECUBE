@@ -35,3 +35,14 @@ Ordinary boot highlights the first configured animation. The legacy lastapp1 rec
 Wi-Fi Settings startup remains navigation-locked until AP/STA startup and the initial automatic OTA check settle.
 
 **v0.80 stable OTA IDs:** `AppIds.h` defines the permanent IDs and generates the native registry. Never reuse an ID. A removed app falls back to Cover Flow with the first configured app highlighted. Legacy 16-byte numeric resume records are intentionally discarded, so the first update from a numeric-record installer opens Cover Flow. The new 48-byte record uses the same NVS key with new magic; existing trial1 and cfg8 layouts are unchanged. This change does not make other index-based settings or renderers dynamically reorderable; update those separately when changing the app registry.
+
+**v0.86:** Web animation ordering is removed; Cover Flow and autoplay use the built-in order (Settings remains second in Cover Flow). Legacy cfg9 order fields remain stored for OTA health checks and rollback compatibility but do not control navigation. Automatic rotation remains configurable.
+
+Puppy (v0.97): any azimuth with combined tilt >=16 degrees held 400 ms pets once until neutral rearm. Forward >=25 degrees with roll <12 degrees held 1500 ms exits (same as Snowman). A short forward tilt pets before exit. Hand approaches, strokes the crown, lifts away, then head shakes and nine hearts rise. Extra pet requests during hand/shake are ignored; ambient hearts remain. A loose, depth-tested red leash connects the collar to the foreground outside the screen.
+
+Gift Dog (v0.88): one ambient heart every 1.5 seconds, lifetime 2.4 seconds; pet-triggered burst remains independent.
+
+
+**v0.90 — ASCII Snowman:** permanent ID `snowman`, seven animations plus WiFi Settings. Left/right 16° or back 25° for 400 ms triggers directional head rolling once per neutral rearm. Forward 25°/400 ms exits normally. Head rolls for 2.2 s, stays absent for 5 s, then regrows during a 4.2 s snowstorm (full size after 3.4 s of growth); extra tilt events while recovering are ignored. Native 80×60 ASCII mesh renderer and double-buffered character snapshots. `cfg10` migrates `cfg9` by appending Snowman and retains old keys. Preserve the signed OTA catalog/public key. Hardware visual and performance checks remain required.
+
+**v0.95 Snowman:** any tilt azimuth at 16° (combined) for 400 ms rolls the head in that direction once per neutral rearm. In Snowman only, hold a near-straight forward tilt ≥25° for 1.5 s to exit (the head starts rolling at 400 ms); other apps retain their original exit. Normal snowfall 190 particles, blizzard peaks at 430, reduced veil, two-second headless wait unchanged. Sphere radii 1.38 / 0.90 / 0.60.

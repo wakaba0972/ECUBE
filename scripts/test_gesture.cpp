@@ -18,16 +18,16 @@ int main(){
  fresh();hold(true,0,16,8);tick(true,0,0,false);hold(true,0,16,40);tick(true,0,0);hold(true,0,16,17,E::Right);
  // Neutral re-arm after reset; timer wraps safely.
  g=Gesture();t=0xffffff00u;tick(true,0,0);hold(true,0,-16,17,E::Left);g.reset();tick(true,0,0);hold(true,0,16,16);hold(true,0,16,1,E::Right);
- // Dog: back/left/right pet once per tilt; forward exits normally.
- for(int dir=0;dir<3;++dir){
-  g=Gesture();t=0;
-  auto dog=[&](float p,float r){t+=25;return g.poll(false,true,p,r,0,t,true);};
-  assert(dog(0,0)==E::None);float p=dir==0?25:0,r=dir==1?-16:dir==2?16:0;
-  for(int i=0;i<16;++i)assert(dog(p,r)==E::None);assert(dog(p,r)==E::Pet);
-  for(int i=0;i<60;++i)assert(dog(p,r)==E::None);
-  assert(dog(0,0)==E::None);
-  for(int i=0;i<16;++i)assert(dog(-25,0)==E::None);assert(dog(-25,0)==E::Exit);
+ // Puppy: all azimuths trigger once per neutral rearm, forward hold exits.
+ for(int i=0;i<16;++i){g=Gesture();t=0;auto dog=[&](float p,float r){t+=25;return g.poll(false,true,p,r,0,t,true);};dog(0,0);
+  float a=i*6.28318530718f/16, p=atanf(.60f*sinf(a))*57.29578f,r=atanf(.60f*cosf(a))*57.29578f;
+  for(int j=0;j<16;++j)assert(dog(p,r)==E::None);assert(dog(p,r)==E::Pet);
+  for(int j=0;j<20;++j)assert(dog(p,r)==E::None);
+  dog(0,0);for(int j=0;j<16;++j)assert(dog(p,r)==E::None);assert(dog(p,r)==E::Pet);
  }
+ g=Gesture();t=0;auto dog=[&](float p,float r){t+=25;return g.poll(false,true,p,r,0,t,true);};dog(0,0);
+ for(int j=0;j<16;++j)assert(dog(-30,0)==E::None);assert(dog(-30,0)==E::Pet);
+ for(int j=0;j<43;++j)assert(dog(-30,0)==E::None);assert(dog(-30,0)==E::Exit);
  // All 16 azimuths including front; no repeat until neutral. Pure forward
  // has a separate 1500 ms exit timer, without changing other apps.
  for(int i=0;i<16;++i){g=Gesture();t=0;auto snow=[&](float p,float r){t+=25;return g.poll(false,true,p,r,0,t,false,true);};snow(0,0);
