@@ -13,3 +13,7 @@ Native C++ strip renderer, no full-screen framebuffer. Existing IMU fusion, feed
 `python scripts/test_aquarium.py` exercises real update and rendering code with host stubs. `ECUBE_SANITIZE=1` enables ASan/UBSan. Hardware FPS, free heap, IMU sign and flash size need physical/CI validation.
 
 Scared and happy fish keep the normal o eye and display ! or ^^ beside the reaction label. Vent bubbles emerge separately and leave the top; schools leave the screen completely; bloom fades in and out.
+
+ v1.3: Pink spotted jellyfish with a contracting bell, scalloped rim, four phase-lagged trailing tentacles and pulse-driven horizontal swimming. The 17-second event enters and exits fully off-screen; event frequency unchanged.
+
+- v1.4: Approved minimalist jellyfish preview: 12 glyphs, one rotated parenthesis dome, three scalloped rim glyphs and eight trailing tentacle glyphs. No interior spots. Motion and event timing unchanged.

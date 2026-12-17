@@ -5,7 +5,6 @@
 constexpr float COVER_ROLL_SIGN=1.f, COVER_BACK_SIGN=1.f;
 constexpr float COVER_BROWSE_DEG=16.f, COVER_ENTER_DEG=25.f, COVER_EXIT_DEG=25.f;
 constexpr uint32_t COVER_HOLD_MS=400;
-constexpr uint32_t OMNI_EXIT_HOLD_MS=1500;
 constexpr float OMNI_TILT_DEG=16.f;
 class Gesture {
  public:
@@ -18,13 +17,15 @@ class Gesture {
   bool neutral=fabsf(pitch)<12&&fabsf(roll)<12;
   if(!armed){if(neutral)armed=true;return None;}
   roll*=COVER_ROLL_SIGN;pitch*=COVER_BACK_SIGN;
-  // Snowman and Puppy reserve sustained forward tilt for exit; all azimuths
-  // trigger their interaction. The exit timer survives the interaction.
-  if(!menu&&(snowMode||petMode)){
-   const Event interaction=snowMode?SnowTilt:Pet;
-   bool forward=fabsf(roll)<12.f&&pitch<=-COVER_EXIT_DEG;
-   if(forward){if(!forwardHeld){forwardHeld=true;forwardSince=now;}else if(uint32_t(now-forwardSince)>=OMNI_EXIT_HOLD_MS){reset();return Exit;}}
-   else forwardHeld=false;
+  // Identical forward exit for every app, including omni interactions.
+  // Exit wins if both holds mature on the same sample. The forward timer
+  // remains independent of the interaction latch until neutral or exit.
+  if(!menu&&fabsf(roll)<15.f&&pitch<=-COVER_EXIT_DEG){
+   if(!forwardHeld){forwardHeld=true;forwardSince=now;}
+   else if(uint32_t(now-forwardSince)>=COVER_HOLD_MS){reset();return Exit;}
+  }else forwardHeld=false;
+  if(!menu&&(snowMode||petMode||santaMode)){
+   const Event interaction=snowMode?SnowTilt:(petMode?Pet:GiftThrow);
    if(neutral){tiltLatched=false;candidate=None;return None;}
    if(tiltLatched)return None;
    // Each plane is atan2(horizontal gravity, vertical gravity). Tangents
@@ -40,9 +41,6 @@ class Gesture {
   if(menu){
    if(fabsf(pitch)<15&&fabsf(roll)>=COVER_BROWSE_DEG)e=roll>0?Right:Left;
    else if(fabsf(roll)<15&&pitch>=COVER_ENTER_DEG)e=Enter;
-  }else{
-   if(fabsf(roll)<15&&pitch<=-COVER_EXIT_DEG)e=Exit;
-   else if(santaMode&&fabsf(roll)<15&&pitch>=COVER_ENTER_DEG)e=GiftThrow;
   }
   if(e!=candidate){candidate=e;since=now;return None;}
   if(e!=None&&uint32_t(now-since)>=COVER_HOLD_MS){

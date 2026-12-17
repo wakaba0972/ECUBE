@@ -32,20 +32,27 @@ Frame draw(Aquarium& a){Frame f{};for(int y=0;y<240;y+=16){std::array<uint16_t,2
 int main(){Aquarium a;assert(a.begin());auto initial=draw(a);a.update(.1f);assert(draw(a)==initial);a.snapshot();assert(draw(a)!=initial);
  for(int ev=0;ev<Aquarium::EventCount;++ev){for(auto& tm:a.eventTimers)tm=5000;a.event=-1;a.eventTimers[ev]=0;a.update(.1f);assert(a.event==ev);a.snapshot();draw(a);for(int i=0;i<230;++i){a.update(.1f);assert(a.liveCount<MAX_GLYPHS);if(i%20==0){a.snapshot();draw(a);}}assert(a.event==-1);}
  assert(Aquarium::EventCount==4);
+ a.event=Aquarium::Jelly;
+ for(float t:{0.f,17.f}){a.eventAge=t;a.liveCount=0;a.drawEvent();for(int i=0;i<a.liveCount;++i){auto g=a.live[i];assert(t==0?g.x+g.w<0:g.x>=240);}}
+ a.eventAge=7.75f;a.liveCount=0;a.drawEvent();assert(a.liveCount==12);auto bell=a.live[8];assert(bell.c=='(');int span=a.live[11].x-a.live[9].x;for(int j=0;j<8;++j)assert(a.live[j].c=='('||a.live[j].c==')');for(int j=9;j<12;++j)assert(a.live[j].c=='~');a.eventAge+=.775f;a.liveCount=0;a.drawEvent();assert(a.liveCount==12);assert(a.live[11].x-a.live[9].x>span);assert(a.live[8].w<bell.w);assert(a.live[8].h>bell.h);
  a.event=Aquarium::Vent;a.seedVent();a.eventAge=0;a.liveCount=0;a.drawEvent();assert(a.liveCount==1);a.eventAge=1;a.liveCount=0;a.drawEvent();assert(a.liveCount==3);a.eventAge=17.9f;a.liveCount=0;a.drawEvent();assert(a.liveCount==0);
  a.event=Aquarium::School;a.eventAge=11.99f;a.liveCount=0;a.drawEvent();for(int i=0;i<a.liveCount;++i)assert(a.live[i].x>=240);a.event=-1;
  a.glowTimer=0;a.update(.1f);assert(a.glowLeft>0);for(int i=0;i<50;++i)a.update(.1f);assert(a.glow>.9f);a.snapshot();draw(a);
  for(int m=1;m<=2;++m){a.mutation=m;a.mutationLeft=50;a.update(.1f);a.snapshot();draw(a);assert(a.mutation==m);}
  a.mutationLeft=.01f;a.update(.1f);assert(a.mutation==0);
- a.shake=0;a.shrinking=false;a.unconscious=false;a.mutation=0;a.scale=BASE_SCALE;a.mood=Aquarium::Scared;a.liveCount=0;a.drawMood();assert(a.liveCount==1&&a.live[0].c=='!');a.mood=Aquarium::Happy;a.liveCount=0;a.drawMood();assert(a.liveCount==2&&a.live[0].c=='^'&&a.live[1].c=='^');
- // Emotion glyph centers follow the mouth in both directions and rotate with gravity.
- a.text.word="*phew*";a.text.age=0;a.text.life=5;
- for(int dir:{-1,1})for(float theta:{0.f,.7f,-1.2f,2.8f}){
-  a.dir=dir;a.angle=theta;a.cs=cosf(theta);a.sn=sinf(theta);a.x=120;a.y=110;
-  for(int k=0;k<2;++k){a.mood=k?Aquarium::Happy:Aquarium::Scared;a.liveCount=0;a.drawMood();assert(a.liveCount==(k?2:1));
-   float cx=a.mouthX()+dir*(a.scale*2+9),cy=a.mouthY()-a.scale*3.8f-9;
-   for(int j=0;j<a.liveCount;++j){auto g=a.live[j];float sx,sy;a.screen(cx+(k?(j?4:-4):0),cy,sx,sy);assert(fabsf(g.x+g.w*.5f-sx)<=.51f);assert(fabsf(g.y+g.h*.5f-sy)<=.51f);assert(fabsf(g.angle-theta)<.001f);}}
+ a.shake=0;a.shrinking=false;a.unconscious=false;a.mutation=0;a.scale=BASE_SCALE;
+ // Each reaction is emitted once, remains at its original location, rotates and fades.
+ for(int dir:{-1,1})for(float theta:{0.f,.7f,-1.2f,2.8f})for(int k=0;k<2;++k){
+  a.dir=dir;a.angle=theta;a.cs=cosf(theta);a.sn=sinf(theta);a.x=120;a.y=110;a.previousMood=Aquarium::Calm;
+  a.mood=k?Aquarium::Happy:Aquarium::Scared;a.updateMoodText(0);float cx=a.moodText.x,cy=a.moodText.y;
+  a.x+=30;a.y+=20;a.dir=-dir;a.liveCount=0;a.updateMoodText(.2f);a.drawMood();assert(a.liveCount==(k?2:1));
+  assert(a.moodText.x==cx&&a.moodText.y==cy);
+  for(int j=0;j<a.liveCount;++j){auto g=a.live[j];float sx,sy;a.screen(cx+1.5f*sinf(.6f)+(k?(j?4:-4):0),cy-2.4f,sx,sy);assert(fabsf(g.x+g.w*.5f-sx)<=.51f);assert(fabsf(g.y+g.h*.5f-sy)<=.51f);assert(fabsf(g.angle-theta)<.001f);}
+  auto bright=a.live[0].color;a.updateMoodText(1.f);a.liveCount=0;a.drawMood();assert(a.live[0].color<bright);a.updateMoodText(.3f);a.liveCount=0;a.drawMood();assert(a.liveCount==0);
  }
+ // The same rebase as floating words preserves anchor on gravity rotation.
+ a.angle=0;a.cs=1;a.sn=0;a.previousMood=Aquarium::Calm;a.mood=Aquarium::Scared;a.updateMoodText(0);float sx,sy;a.screen(a.moodText.x,a.moodText.y,sx,sy);
+ imuOK=referenced=true;fused[selectedAxis]=.7f;a.updateGravity(0,true);float rx,ry;a.screen(a.moodText.x,a.moodText.y,rx,ry);assert(fabsf(rx-sx)<.001f&&fabsf(ry-sy)<.001f);a.liveCount=0;a.drawMood();assert(fabsf(a.live[0].angle-a.angle)<.001f);imuOK=referenced=false;fused[selectedAxis]=0;
  a.text.word=nullptr;a.angle=0;a.cs=1;a.sn=0;a.liveCount=0;a.atmosphere();for(int i=0;i<a.liveCount;++i)assert(a.live[i].c!='/');
  a.fear=2;a.update(.1f);assert(a.mood==Aquarium::Scared);a.fear=0;a.joy=2;a.update(.1f);assert(a.mood==Aquarium::Happy);a.joy=0;a.curiosity=2;a.update(.1f);assert(a.mood==Aquarium::Curious);a.curiosity=0;a.hunger=0;a.fatigue=1;a.update(.1f);assert(a.mood==Aquarium::Sleepy);
  imuOK=referenced=true;lastGyro[0]=160; a.update(.1f);assert(fabsf(a.currentX)>0);lastGyro[0]=0;for(int i=0;i<60;++i)a.update(.1f);assert(fabsf(a.currentX)<.01f);

@@ -93,7 +93,9 @@ class Aquarium final:public Animation {
  bool unconscious=false;
  enum Mood {Calm,Curious,Happy,Scared,Sleepy};
  enum Event {Jelly,School,Vent,Bloom,EventCount};
- Mood mood=Calm;
+ Mood mood=Calm, previousMood=Calm;
+ struct MoodText {Mood kind=Calm;float x=0,y=0,age=0,life=1.4f;};
+ MoodText moodText;
  float hunger=.4f,fatigue=0,joy=0,fear=0,curiosity=0,currentX=0,currentY=0;
  float glow=0,glowLeft=0,glowTimer=180,mutationLeft=0;
  int mutation=0;
@@ -139,9 +141,37 @@ class Aquarium final:public Animation {
    for(int i=0;i<18;++i){float px=fmodf(500+19.f*i+driftX+9*sinf(t*.26f+i),240.f),py=fmodf(500+47.f*i+driftY+5*cosf(t*.2f+i),240.f);float dist=hypotf(px-fx,py-fy);float a=glow*fmaxf(0,1-dist/55.f);put(px,py,a>.5f?'*':'.',tint(15,40,48,85,240,255,a),.7f+a*.5f,0,false,true);}
    if(glow>.03f)for(const auto& tr:trails)if(tr.age<.85f){float a=glow*(1-tr.age/.85f);put(tr.x,tr.y,':',rgb(12,int(100*a),int(190*a)),scale*.55f,0,false,true);}
  }
+ // A pink spotted bell, four trailing oral arms and a pulse-driven swim cycle.
+ void drawJelly(){
+   const float a=eventAge, phase=TAU*a/1.55f;
+   const float pulse=.5f+.5f*cosf(phase);
+   // Continuous forward progress: each contraction propels, each relaxation glides.
+   const float px=-43.f+326.f*a/17.f-2.5f*sinf(phase);
+   const float py=73.f+8.f*sinf(a*.48f)+3.f*sinf(phase);
+   const float width=1.05f-.18f*pulse, height=.85f+.23f*pulse;
+   const float tilt=.18f+.08f*cosf(phase),co=cosf(tilt),si=sinf(tilt);
+   auto glyph=[&](float x,float y,char c,uint16_t col,float sx,float sy,float rotation=0.f){
+     int before=liveCount;put(px+x*co-y*si,py+x*si+y*co,c,col,sx,sy,false,true);
+     if(liveCount>before)live[before].angle=tilt+rotation;
+   };
+   // Four sparse trailing arms, with staggered lengths and curved tips.
+   for(int k=0;k<4;++k)for(int j=0;j<2;++j){
+     float v=(j+.5f)/2.f;
+     float len=(k==1||k==2)?29.f:23.f;
+     float x=(k-1.5f)*7.5f*width-9.f*v+3.3f*v*sinf(phase-2.2f*v+k*.8f);
+     float y=9.f*height+v*(len-4.f*pulse);
+     glyph(x,y,j?'(':')',rgb(230-int(v*70),75,int(190-20*v)),1.35f,1.95f,.10f*sinf(phase-v*2+k));
+   }
+   // A single arched dome and a softly scalloped rim. No interior dots.
+   glyph(0,0.f*height,'(',rgb(255,145,211),7.0f*height,5.8f*width,TAU/4);
+   glyph(-10.f*width,7.f*height,'~',rgb(247,104,190),2.1f*width,1.4f*height);
+   glyph(0,8.f*height,'~',rgb(247,104,190),2.1f*width,1.4f*height);
+   glyph(10.f*width,7.f*height,'~',rgb(247,104,190),2.1f*width,1.4f*height);
+
+ }
  void drawEvent(){if(event<0)return;float u=limit(eventAge/duration(),0,1),px=-45+(event==School?370.f:330.f)*u;
    switch(event){
-    case Jelly:{float py=80+18*sinf(eventAge*.8f);put(px,py,'O',rgb(85,210,245),3.f,1.7f,false,true);for(int i=0;i<5;++i)for(int j=0;j<3;++j)put(px-13+i*6+3*sinf(eventAge*3+j*.9f+i),py+10+j*7,'~',rgb(85,130,220),.85f,1.2f,false,true);break;}
+    case Jelly:drawJelly();break;
     case School:for(int i=0;i<6;++i){float xx=px-i*13,yy=52+12*(i%3)+6*sinf(eventAge*3+i);put(xx,yy,'>',rgb(100,190,210),.9f,0,false,true);put(xx-5,yy,')',rgb(80,145,190),.9f,0,false,true);put(xx-10,yy,'<',rgb(70,120,170),.8f,0,false,true);}break;
     case Vent:for(int i=0;i<18;++i){const auto& b=vent[i];float age=eventAge-i*.42f;if(age<0)continue;float yy=246-age*b.speed;if(yy<-8)continue;float xx=b.x+7*sinf(b.phase+age*2.1f)+currentX*.12f;put(xx,yy,i%3?'o':'O',rgb(70,150,190),b.size,0,false,true);}break;
     case Bloom:{float fade=limit(fminf(eventAge/3.f,(duration()-eventAge)/4.f),0,1);for(int i=0;i<24;++i){float a=eventAge*.4f+i*2.39996f,r=12+fmodf(i*11.f+eventAge*5,110.f);float px=120+r*cosf(a),py=120+r*sinf(a);float edge=limit(fminf(fminf(px,240-px),fminf(py,240-py))/20.f,0,1);float wrapFade=limit(fminf((r-12)/10.f,(122-r)/10.f),0,1);float k=fade*edge*wrapFade;if(k>.02f)put(px,py,'*',rgb(int(45*k),int((150+70*sinf(i+eventAge)*sinf(i+eventAge))*k),int(220*k)),.8f,0,false,true);}break;}
@@ -160,6 +190,7 @@ class Aquarium final:public Animation {
    angle=wrap(angle+delta*(immediate?1.f:1.f-expf(-dt/.035f)));cs=cosf(angle);sn=sinf(angle);
    rebase(x,y,oldC,oldS);for(auto& f:food)if(f.active)rebase(f.x,f.y,oldC,oldS);for(auto& b:bubbles)if(b.active)rebase(b.x,b.y,oldC,oldS);for(auto& b:floorBubbles)if(b.active)rebase(b.x,b.y,oldC,oldS);
    if(text.word)rebase(text.x,text.y,oldC,oldS);
+   if(moodText.age<moodText.life&&moodText.kind!=Calm)rebase(moodText.x,moodText.y,oldC,oldS);
    if(unconscious)fallOriginX=x-FALL_SWAY*sinf(fallAge*FALL_OMEGA);
 
 
@@ -226,14 +257,22 @@ class Aquarium final:public Animation {
      put(cx-(i-(n-1)*.5f)*TEXT_ADVANCE,cy,text.word[i+1],color,TEXT_SCALE,0.f,true);
    put(cx-starX,cy-STAR_RAISE,'*',color,STAR_SCALE,0.f,true);
  }
+ void updateMoodText(float dt){
+   moodText.age+=dt;
+   Mood visible=(!shake&&!shrinking&&!unconscious&&(mood==Scared||mood==Happy))?mood:Calm;
+   if(visible!=previousMood&&visible!=Calm){
+     float cx=mouthX()+dir*(scale*2.f+9.f),cy=mouthY()-scale*3.8f-9.f;
+     float sx,sy;screen(cx,cy,sx,sy);sx=limit(sx,12,228);sy=limit(sy,12,228);world(sx,sy,cx,cy);
+     moodText.kind=visible;moodText.x=cx;moodText.y=cy;moodText.age=0.f;
+   }
+   previousMood=visible;
+ }
  void drawMood(){
-   if(shake>0||shrinking||unconscious||(mood!=Scared&&mood!=Happy))return;
-   // Anchor in the fish's world coordinates, above and ahead of its mouth.
-   // Use the same projection and glyph rotation as the fish itself.
-   const float cx=mouthX()+dir*(scale*2.f+9.f);
-   const float cy=mouthY()-scale*3.8f-9.f;
-   if(mood==Scared)put(cx,cy,'!',rgb(255,210,110),1.5f,0,true);
-   else{put(cx-4,cy,'^',rgb(155,245,220),1.25f,0,true);put(cx+4,cy,'^',rgb(155,245,220),1.25f,0,true);}
+   if(moodText.kind==Calm||moodText.age>=moodText.life)return;
+   const float fade=fminf(1.f,(moodText.life-moodText.age)/.45f);
+   const float cx=moodText.x+1.5f*sinf(moodText.age*3.f),cy=moodText.y-12.f*moodText.age;
+   if(moodText.kind==Scared)put(cx,cy,'!',rgb(int(255*fade),int(210*fade),int(110*fade)),1.5f,0,true);
+   else{const uint16_t col=rgb(int(155*fade),int(245*fade),int(220*fade));put(cx-4,cy,'^',col,1.25f,0,true);put(cx+4,cy,'^',col,1.25f,0,true);}
  }
  void compose(){
    liveCount=0;
@@ -392,6 +431,7 @@ class Aquarium final:public Animation {
    floorTimer-=dt;if(floorTimer<=0){spawnFloorBubble();floorTimer=randf(1.6f,3.f);}
    for(auto& b:bubbles)advanceBubble(b,dt);
    for(auto& b:floorBubbles)advanceBubble(b,dt);
+   updateMoodText(dt);
    compose();
  }
  void snapshot() override {viewCount=liveCount;memcpy(view,live,viewCount*sizeof(Glyph));}
