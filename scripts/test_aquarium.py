@@ -31,9 +31,13 @@ using Frame=std::array<uint16_t,240*240>;
 Frame draw(Aquarium& a){Frame f{};for(int y=0;y<240;y+=16){std::array<uint16_t,240*16+2> b{};b.front()=1234;b.back()=5678;a.renderStrip(b.data()+1,y);assert(b.front()==1234&&b.back()==5678);std::copy(b.begin()+1,b.end()-1,f.begin()+240*y);}return f;}
 int main(){Aquarium a;assert(a.begin());auto initial=draw(a);a.update(.1f);assert(draw(a)==initial);a.snapshot();assert(draw(a)!=initial);
  for(int ev=0;ev<Aquarium::EventCount;++ev){for(auto& tm:a.eventTimers)tm=5000;a.event=-1;a.eventTimers[ev]=0;a.update(.1f);assert(a.event==ev);a.snapshot();draw(a);for(int i=0;i<230;++i){a.update(.1f);assert(a.liveCount<MAX_GLYPHS);if(i%20==0){a.snapshot();draw(a);}}assert(a.event==-1);}
+ assert(Aquarium::EventCount==4);
+ a.event=Aquarium::Vent;a.seedVent();a.eventAge=0;a.liveCount=0;a.drawEvent();assert(a.liveCount==1);a.eventAge=1;a.liveCount=0;a.drawEvent();assert(a.liveCount==3);a.eventAge=17.9f;a.liveCount=0;a.drawEvent();assert(a.liveCount==0);
+ a.event=Aquarium::School;a.eventAge=11.99f;a.liveCount=0;a.drawEvent();for(int i=0;i<a.liveCount;++i)assert(a.live[i].x>=240);a.event=-1;
  a.glowTimer=0;a.update(.1f);assert(a.glowLeft>0);for(int i=0;i<50;++i)a.update(.1f);assert(a.glow>.9f);a.snapshot();draw(a);
- for(int m=1;m<=3;++m){a.mutation=m;a.mutationLeft=50;a.update(.1f);a.snapshot();draw(a);assert(a.mutation==m);}
+ for(int m=1;m<=2;++m){a.mutation=m;a.mutationLeft=50;a.update(.1f);a.snapshot();draw(a);assert(a.mutation==m);}
  a.mutationLeft=.01f;a.update(.1f);assert(a.mutation==0);
+ a.shake=0;a.shrinking=false;a.unconscious=false;a.mutation=0;a.scale=BASE_SCALE;a.mood=Aquarium::Scared;a.liveCount=0;a.drawMood();assert(a.liveCount==1&&a.live[0].c=='!');a.mood=Aquarium::Happy;a.liveCount=0;a.drawMood();assert(a.liveCount==2&&a.live[0].c=='^'&&a.live[1].c=='^');
  a.fear=2;a.update(.1f);assert(a.mood==Aquarium::Scared);a.fear=0;a.joy=2;a.update(.1f);assert(a.mood==Aquarium::Happy);a.joy=0;a.curiosity=2;a.update(.1f);assert(a.mood==Aquarium::Curious);a.curiosity=0;a.hunger=0;a.fatigue=1;a.update(.1f);assert(a.mood==Aquarium::Sleepy);
  imuOK=referenced=true;lastGyro[0]=160; a.update(.1f);assert(fabsf(a.currentX)>0);lastGyro[0]=0;for(int i=0;i<60;++i)a.update(.1f);assert(fabsf(a.currentX)<.01f);
  for(int i=0;i<3;++i)a.plantLife[i]=0;a.update(.1f);for(auto& l:a.leaves)assert(l.active);

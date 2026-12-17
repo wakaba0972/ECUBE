@@ -19,6 +19,15 @@ class SantaSleigh final:public Animation{
  Snow flakes[88];
  V sphere[5][9];
  float age=0,ca=1,sa=0,bob=0;
+ int target=-1, destroyedCycle[7]={-999999,-999999,-999999,-999999,-999999,-999999,-999999};
+ float eventAge=0, launchX=0,launchY=0;
+ unsigned burstSeed=0;
+ float villageX(int i)const{return wrap(i*19.f-age*2.1f,133.f)-12.f;}
+ int villageCycle(int i)const{return int(floorf((i*19.f-age*2.1f)/133.f));}
+ int villageY(int i)const{return 46+i%3;}
+ bool ruined(int i)const{return destroyedCycle[i]==villageCycle(i);}
+ float blastAge()const{return target>=0?eventAge-1.35f:-1.f;}
+
  P projected(V p)const{
   float x=ca*p.x-sa*p.z,z=sa*p.x+ca*p.z;
   float d=12.f+z, y=p.y+bob;
@@ -72,7 +81,7 @@ class SantaSleigh final:public Animation{
    for(int layer=0;layer<2;++layer){float off=age*(layer?1.35f:.52f);for(int x=0;x<NX;++x){float u=x+off;float ridge=layer?40.f:35.f;float a=wrap(u,layer?27.f:38.f);ridge-= (layer?7.f:12.f)*(1.f-fabsf(a/(layer?13.5f:19.f)-1.f));ridge+=2.f*sinf(u*.19f+layer);int top=int(ridge);for(int y=top;y<NY;++y){bool cap=y<top+3;uint16_t col=layer?(cap?rgb(92,149,198):rgb(25,53,88)):(cap?rgb(111,153,187):rgb(35,61,102));write(x,y,30+layer*10,cap?'*':y%3==0?':':'.',col);}}}
    for(int x=0;x<NX;++x){float u=x+age*3.1f;int top=48+int(2*sinf(u*.14f)+1.4f*sinf(u*.31f));for(int y=top;y<NY;++y){bool glint=hash(int(u)+y*311)%17==0;write(x,y,60,glint?'*':y==top?'_':'.',glint?rgb(194,231,255):rgb(74,117,160));}}
    // Small warm-lit village, roofs and snowy pine trees drift beneath the flight.
-   for(int i=0;i<7;++i){int x=int(wrap(i*19.f-age*2.1f,133.f))-12;int y=46+int(i%3);if(i%3==1){for(int k=0;k<8;++k){int w=k/2;for(int j=-w;j<=w;++j)write(x+j,y-9+k,83,'^',j==-w?rgb(180,221,246):rgb(35,118,112));}write(x,y-1,84,'|',rgb(108,79,59));}else{for(int k=0;k<5;++k)for(int j=-k;j<=k;++j)write(x+j,y-9+k,80,k==4?'_':'#',rgb(177,207,232));for(int k=0;k<5;++k)for(int j=-4;j<=4;++j)write(x+j,y-4+k,81,'#',rgb(89,65,69));for(int j=-2;j<=2;j+=4)write(x+j,y-2,82,'@',rgb(255,190,55));write(x,y,82,'|',rgb(125,89,60));}}
+   for(int i=0;i<7;++i){int x=int(villageX(i));int y=villageY(i);if(i%3==1){for(int k=0;k<8;++k){int w=k/2;for(int j=-w;j<=w;++j)write(x+j,y-9+k,83,'^',j==-w?rgb(180,221,246):rgb(35,118,112));}write(x,y-1,84,'|',rgb(108,79,59));}else if(ruined(i)){for(int j=-4;j<=4;++j){write(x+j,y,81,'#',rgb(69,56,58));if(hash(i*31+j+10)%3==0)write(x+j,y-1,82,'*',rgb(115,74,56));}}else{for(int k=0;k<5;++k)for(int j=-k;j<=k;++j)write(x+j,y-9+k,80,k==4?'_':'#',rgb(177,207,232));for(int k=0;k<5;++k)for(int j=-4;j<=4;++j)write(x+j,y-4+k,81,'#',rgb(89,65,69));for(int j=-2;j<=2;j+=4)write(x+j,y-2,82,'@',rgb(255,190,55));write(x,y,82,'|',rgb(125,89,60));}}
  }
  void sleigh(){
    const uint16_t red=rgb(240,32,53),gold=rgb(255,202,53),white=rgb(249,247,232);
@@ -95,7 +104,7 @@ class SantaSleigh final:public Animation{
    ball({sx+.43f,1.48f,-.02f},{.13f,.12f,.14f},rgb(255,153,117),'o');
    put({sx+.31f,1.60f,-.29f},'o',rgb(40,35,44));put({sx+.31f,1.60f,.29f},'o',rgb(40,35,44));
    ball({sx+.08f,1.82f,0},{.44f,.115f,.41f},white,'@');ball({sx-.09f,2.00f,0},{.34f,.32f,.32f},red,'#',.55f);ball({sx-.34f,2.16f,0},{.24f,.15f,.19f},red,'#');ball({sx-.55f,2.14f,0},{.15f,.15f,.15f},white,'@');
-   for(int s=-1;s<=1;s+=2){float z=s*.43f;float lift=.08f*sinf(age*4.f+s);ball({sx+.46f,.83f+lift,z},{.44f,.20f,.20f},red,'#',-.25f);ball({sx+.79f,.74f+lift,z},{.12f,.17f,.17f},white,'@');ball({sx+.93f,.74f+lift,z},{.16f,.14f,.15f},rgb(54,32,36),'@');}
+   for(int s=-1;s<=1;s+=2){float z=s*.43f;float lift=.08f*sinf(age*4.f+s);if(s<0&&target>=0&&eventAge<.42f)lift+=.58f*sinf(eventAge/.42f*3.14159265f);ball({sx+.46f,.83f+lift,z},{.44f,.20f,.20f},red,'#',-.25f);ball({sx+.79f,.74f+lift,z},{.12f,.17f,.17f},white,'@');ball({sx+.93f,.74f+lift,z},{.16f,.14f,.15f},rgb(54,32,36),'@');}
  }
  void deer(float x,float z,float phase){
    float t=age*7.f+phase, y=.17f*sinf(t);const uint16_t fur=rgb(193,117,54),cream=rgb(255,215,151),horn=rgb(231,199,137),hoof=rgb(55,41,39);
@@ -107,11 +116,34 @@ class SantaSleigh final:public Animation{
    // Red harness and bell, with reins connected to the moving heads.
    for(int s=-1;s<=1;s+=2){float zz=z+s*.32f;line3({x+.30f,y+.45f,zz},{x+.05f,y-.13f,zz},rgb(247,49,56),'#');put({x+.18f,y+.10f,zz},'*',rgb(255,220,60));}
  }
+ void giftEffect(){
+   if(target<0)return;
+   float cx=villageX(target),cy=villageY(target)-4.f;
+   if(eventAge<1.35f){
+     float u=fmaxf(0.f,(eventAge-.22f)/1.13f);
+     float x=launchX+(cx-launchX)*u,y=launchY+(cy-launchY)*u-7.f*sinf(u*3.14159265f);
+     if(eventAge<.22f)return;
+     for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx)write(int(x)+dx,int(y)+dy,4100,dx==0||dy==0?'+':'#',dx==0||dy==0?rgb(255,225,95):rgb(230,45,60));
+     return;
+   }
+   float t=blastAge(),flash=expf(-t*3.8f),fire=fmaxf(0.f,1.f-t/3.2f);
+   // Warm reflected light on existing scenery and a sparse luminous sky veil.
+   for(int y=0;y<NY;++y)for(int x=0;x<NX;++x){int i=y*NX+x;float dx=x-cx,dy=(y-cy)*1.15f;float a=(.72f*flash+.19f*fire)*expf(-(dx*dx+dy*dy)/850.f);if(a<.025f)continue;
+     Cell& c=live[i];if(!c.glyph){if(unit(i+burstSeed*91)<a*.85f){c.glyph='.';c.color=rgb(int(240*a),int(145*a),int(55*a));depth[i]=10;}continue;}
+     uint16_t b=c.color;c.color=rgb(int((b>>11)*255.f/31*(1-a)+255*a),int(((b>>5)&63)*255.f/63*(1-a)+150*a),int((b&31)*255.f/31*(1-a)+48*a));
+   }
+   if(t<.48f){float radius=2.f+14.f*t;for(int y=-9;y<=9;++y)for(int x=-13;x<=13;++x){float d=sqrtf(x*x+y*y*1.65f);if(d<radius)write(int(cx)+x,int(cy)+y,130,d<radius*.48f?'@':'*',d<radius*.48f?rgb(255,250,210):rgb(255,154,32));}}
+   // Stylized expanding sparks, roof fragments and rising smoke; no new framebuffer.
+   for(int j=0;j<78;++j){float life=.5f+1.7f*unit(j+burstSeed*101);if(t>=life)continue;float ang=TAU*unit(j*19+burstSeed*7),speed=5.f+15.f*unit(j*13+9);float x=cx+cosf(ang)*speed*t,y=cy+sinf(ang)*speed*t*.68f+3.f*t*t;float fade=1-t/life;uint16_t color=j%7==0?rgb(150,104,74):shade(rgb(255, j%3==0?220:94,35),.25f+.75f*fade);write(int(x),int(y),125,j%7==0?'#':j%3==0?'*':'+',color);}
+   for(int j=0;j<32;++j){float u=t-.20f-unit(j*31+8)*.9f;if(u<0||u>2.4f)continue;float x=cx+(unit(j*17+2)-.5f)*(3+5*u)-u*1.4f,y=cy-u*(3+4*unit(j+29));write(int(x),int(y),100,j%3==0?'o':':',shade(rgb(130,123,135),fmaxf(.12f,1-u/2.4f)));}
+   for(int j=0;j<14&&t<2.8f;++j){float x=cx+(unit(j*31+2)-.5f)*7,y=cy+3-unit(j*11+int(t*14))*4;write(int(x),int(y),135,j%2?'*':'^',shade(rgb(255,100+int(100*unit(j+5)),24),fmaxf(.1f,fire)));}
+ }
  void raster(){
-   memset(live,0,sizeof live);memset(depth,0,sizeof depth);background();
+   memset(live,0,sizeof live);memset(depth,0,sizeof depth);background();if(eventAge>=1.35f)giftEffect();
    float angle=.18f+.38f*sinf(age*.28f);ca=cosf(angle);sa=sinf(angle);bob=.25f*sinf(age*1.7f)+.09f*sinf(age*3.7f);
    sleigh();deer(.05f,.58f,.4f);deer(.48f,-.88f,1.7f);deer(2.74f,0,2.9f);
    for(int s=-1;s<=1;s+=2){float z=s*.5f;float y=.17f*sinf(age*7.f+(s>0?.4f:1.7f));float x=s>0?.05f:.48f;V a={-1.95f,.74f+.08f*sinf(age*4.f+s),z},b={x-.9f,.35f,z},c={x+.68f,.62f+y,z};line3(a,b,rgb(219,167,83),'.');line3(b,c,rgb(219,167,83),'-');line3({x+.85f,.48f+y,z},{3.40f,.62f+.17f*sinf(age*7.f+2.9f),z*.3f},rgb(204,155,79),'-');}
+   if(eventAge<1.35f)giftEffect();
    // Golden trail curves away behind the sleigh, twinkling at varying depths.
    for(int i=0;i<46;++i){float t=wrap(age*.65f+float(i)/46.f,1.f);float x=-4.9f-2.5f*t,y=-.55f-.8f*t+.25f*sinf(t*16.f+age*3.f);float z=(unit(i+12)-.5f)*1.6f;put({x,y,z},i%5==0?'*':'.',shade(rgb(255,203,52),.35f+.65f*(1-t)));}
    for(int i=0;i<88;++i){const auto& f=flakes[i];float x=wrap(f.x-age*f.v+1.5f*sinf(age*1.4f+f.phase),80.f);float y=wrap(f.y+age*(1.8f+f.v*.4f),60.f);float q=f.z;write(int(x),int(y),q,i%9==0?'*':i%3==0?'+':'.',shade(rgb(222,240,255),q>3000?.95f:.6f));}
@@ -136,7 +168,13 @@ class SantaSleigh final:public Animation{
    for(int i=0;i<88;++i)flakes[i]={80*unit(i+100),60*unit(i+200),i%4==0?3700.f:1500.f+900.f*unit(i+300),2.f+5.f*unit(i+400),TAU*unit(i+500)};
    raster();return true;
  }
- void update(float dt)override{age+=dt;raster();}
+ void throwGift()override{
+   if(target>=0)return;
+   P hand=projected({-1.95f,.74f,-.43f});float best=1e9f;
+   for(int i=0;i<7;++i){if(i%3==1||ruined(i))continue;float x=villageX(i);if(x<8||x>NX-6)continue;float dx=x-hand.x,dy=villageY(i)-4-hand.y;float d=dx*dx+dy*dy;if(d<best){best=d;target=i;}}
+   if(target>=0){eventAge=0;launchX=hand.x;launchY=hand.y;++burstSeed;}
+ }
+ void update(float dt)override{age+=dt;if(target>=0){float old=eventAge;eventAge+=dt;if(old<1.35f&&eventAge>=1.35f)destroyedCycle[target]=villageCycle(target);if(eventAge>=5.f){target=-1;eventAge=0;}}raster();}
  void snapshot()override{memcpy(view,live,sizeof view);}
  void renderStrip(uint16_t* out,int y)override{
    memset(out,0,LCD_W*STRIP*sizeof(uint16_t));

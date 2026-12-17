@@ -114,20 +114,18 @@ class GiftDog final:public Animation{
    for(int i=0;i<24;++i){float a=i*TAU/24,b=(i+1)*TAU/24;face({.61f*cosf(a),y-.68f,z+.57f*sinf(a)},{.61f*cosf(b),y-.68f,z+.57f*sinf(b)},{.65f*cosf(b),y-.92f,z+.61f*sinf(b)},{.65f*cosf(a),y-.92f,z+.61f*sinf(a)},collar,'=');}
    ball({0,y-1.00f,z-.76f},{.17f,.20f,.075f},gold,'o');
    // A loose leash clips beside the tag, hangs in a shallow arc, then
-   // extends toward the viewer beyond the bottom edge of the screen.
+   // extends upward toward the viewer beyond the top edge of the screen.
    // Sample a cubic Bezier in world space, sharing the dog's depth buffer.
    V a={.20f,y-.93f,z-.66f};
-   V b={.38f,y-2.42f,z-1.32f};
-   V c={1.10f+.13f*sinf(t*1.4f),-3.35f,-4.10f};
-   V d={1.30f,-3.15f,-7.40f};
+   V b={.38f,y-1.65f,z-1.32f};
+   V c={1.10f+.13f*sinf(t*1.4f),1.05f,-4.10f};
+   V d={1.30f,4.10f,-7.40f};
    ball(a,{.095f,.12f,.095f},gold,'o');
    V prev=a;
    for(int i=1;i<=40;++i){float u=i/40.f,v=1.f-u;
      float A=v*v*v,B=3*v*v*u,C=3*v*u*u,D=u*u*u;
      V next={A*a.x+B*b.x+C*c.x+D*d.x,A*a.y+B*b.y+C*c.y+D*d.y,A*a.z+B*b.z+C*c.z+D*d.z};
      line3(prev,next,rgb(190,49,71),'/');
-     // Narrow highlight gives the woven strap a visible edge.
-     line3({prev.x+.065f,prev.y,prev.z-.025f},{next.x+.065f,next.y,next.z-.025f},rgb(245,105,119),'+');
      prev=next;
    }
  }

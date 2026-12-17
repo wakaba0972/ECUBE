@@ -104,17 +104,22 @@ int main(){verifyScreen();
  cat->snapshot();Frame hearts=catFrame();cat=control;cat->snapshot();Frame plain=catFrame();cat=saved;
  assert(pink(hearts)>pink(plain)+20);
  for(int i=0;i<30;++i){cat->update(.1f);control->update(.1f);}
- cat->snapshot();Frame after=catFrame();cat=control;cat->snapshot();assert(std::abs(int(pink(after))-int(pink(catFrame())))<100); // tail phase intentionally differs after faster wagcat=saved;
+ cat->snapshot();Frame after=catFrame();cat=control;cat->snapshot();assert(std::abs(int(pink(after))-int(pink(catFrame())))<100); // tail phase intentionally differs after faster wag
+ cat=saved;
  delete control;
  // At a fixed pose, compare the outer pink pixels before and after first spawn.
  Animation* fresh=makeGiftDog();assert(fresh&&fresh->begin());cat=fresh;
- auto outerPink=[](const Frame& f){int n=0;for(int y=0;y<240;++y)for(int x=0;x<240;++x){if(x>65&&x<175)continue;uint16_t c=f[y*240+x];if((c>>11)>10&&(c&31)>6&&int(c>>11)*2>int((c>>5)&63)+8)++n;}return n;};
+ auto outerPink=[](const Frame& f){int n=0;for(int y=0;y<240;++y)for(int x=0;x<240;++x){if(x>65&&x<175)continue;uint16_t c=f[y*240+x];if((c>>11)>10&&(c&31)>6&&int(c&31)*100>int(c>>11)*53&&int(c>>11)*2>int((c>>5)&63)+8)++n;}return n;};
  fresh->update(1.49f);fresh->snapshot();assert(outerPink(catFrame())==0);
  fresh->update(.35f);fresh->snapshot();assert(outerPink(catFrame())>0);
  delete fresh;cat=saved;
  delete cat;
  for(int dir=0;dir<8;++dir){Animation* snow=makeSnowman();assert(snow&&snow->begin());cat=snow;snow->snapshot();Frame start=catFrame();snow->tilt(dir*6.28318530718f/8);snow->update(.1f);assert(catFrame()==start);snow->snapshot();assert(catFrame()!=start);for(int i=0;i<120;++i){snow->update(.1f);snow->snapshot();catFrame();}delete snow;}
  Animation* ice=makeIceCrystal();assert(ice&&ice->begin());cat=ice;ice->snapshot();Frame iceStart=catFrame();ice->update(.4f);assert(catFrame()==iceStart);ice->snapshot();assert(catFrame()!=iceStart);for(int i=0;i<60;++i){ice->update(.1f);ice->snapshot();catFrame();}delete ice;
+ Animation* santa=makeSantaSleigh();Animation* quiet=makeSantaSleigh();assert(santa&&quiet&&santa->begin()&&quiet->begin());cat=santa;santa->snapshot();Frame before=catFrame();santa->throwGift();santa->update(.3f);quiet->update(.3f);assert(catFrame()==before);santa->snapshot();Frame gift=catFrame();cat=quiet;quiet->snapshot();assert(gift!=catFrame());
+ santa->update(1.15f);quiet->update(1.15f);cat=santa;santa->snapshot();Frame flash=catFrame();cat=quiet;quiet->snapshot();Frame normal=catFrame();int glow=0;for(int i=0;i<240*240;++i)if((flash[i]>>11)>(normal[i]>>11)+3)++glow;assert(glow>100);
+ cat=santa;for(int i=0;i<60;++i){santa->update(.1f);santa->snapshot();catFrame();}delete santa;delete quiet;
+ puts("Santa: gift flight, warm flash, recovery and strip bounds passed");
  puts("Ice Crystal: rotation, snapshot and strip bounds passed");
  puts("Snowman: eight azimuths, full cycle, snapshot and strip bounds passed");puts("Gift Dog animation: full loop, snapshot isolation and strip bounds passed");
  puts("Cover Flow renderer: nine covers, both directions, reordered slots, zoom, determinism and strip bounds passed");
@@ -123,5 +128,5 @@ int main(){verifyScreen();
     flags=['-std=c++11','-O1','-g','-Wall','-Wextra']
     if os.environ.get('ECUBE_SANITIZE')=='1': flags+=['-fsanitize=address,undefined','-fno-omit-frame-pointer','-no-pie']
     exe=d/'cover-test'
-    subprocess.run(['g++',*flags,'-I',str(d),'-I',str(engine),str(engine/'CoverFlow.cpp'),str(engine/'GiftCat.cpp'),str(engine/'Snowman.cpp'),str(engine/'IceCrystal.cpp'),str(d/'test.cpp'),'-o',str(exe)],check=True)
+    subprocess.run(['g++',*flags,'-I',str(d),'-I',str(engine),str(engine/'CoverFlow.cpp'),str(engine/'GiftCat.cpp'),str(engine/'Snowman.cpp'),str(engine/'IceCrystal.cpp'),str(engine/'SantaSleigh.cpp'),str(d/'test.cpp'),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)

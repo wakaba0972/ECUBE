@@ -92,19 +92,22 @@ class Aquarium final:public Animation {
  float finalGrowSpeed=0.f, fallAge=0.f, fallOriginX=120.f;
  bool unconscious=false;
  enum Mood {Calm,Curious,Happy,Scared,Sleepy};
- enum Event {Jelly,School,Vent,Bloom,Leviathan,Ghost,EventCount};
+ enum Event {Jelly,School,Vent,Bloom,EventCount};
  Mood mood=Calm;
  float hunger=.4f,fatigue=0,joy=0,fear=0,curiosity=0,currentX=0,currentY=0;
  float glow=0,glowLeft=0,glowTimer=180,mutationLeft=0;
  int mutation=0;
  float eventTimers[EventCount]{},eventAge=0;int event=-1;
+ struct VentBubble {float x,speed,size,phase;}; VentBubble vent[18]{};
+ void seedVent(){for(auto& b:vent)b={randf(18,222),randf(30,46),randf(.7f,1.5f),randf(0,TAU)};}
+
  float plantHeight[3]={0.8f,.55f,.35f},plantSeed[3]={},plantLife[3]={};
  struct Leaf{float x,y,age;bool active;};Leaf leaves[3]{};
  struct Trail{float x,y,age;};Trail trails[8]{};int trailIndex=0;float trailClock=0;
  float driftX=0,driftY=0,swimPhase=0;
  static float limit(float x,float a,float b){return fmaxf(a,fminf(b,x));}
- static float period(int id){switch(id){case Jelly:return randf(180,300);case School:return randf(120,240);case Vent:return randf(60,120);case Bloom:return randf(300,600);case Leviathan:return randf(900,1800);default:return randf(1200,2400);}}
- float duration()const{switch(event){case Jelly:return 17;case School:return 9;case Vent:return 8;case Bloom:return 20;case Leviathan:return 21;default:return 13;}}
+ static float period(int id){switch(id){case Jelly:return randf(180,300);case School:return randf(120,240);case Vent:return randf(60,120);default:return randf(300,600);}}
+ float duration()const{switch(event){case Jelly:return 17;case School:return 12;case Vent:return 18;default:return 20;}}
  void ecology(float dt){
    float rate=imuOK&&referenced?AQUARIUM_IMU_SIGN*rollRate(selectedAxis):0.f;
    float drive=limit(rate*24.f,-65.f,65.f);
@@ -117,7 +120,7 @@ class Aquarium final:public Animation {
    if(hunger>.85f&&mood==Sleepy){mood=Curious;fatigue=.7f;}
    for(int i=0;i<EventCount;++i)eventTimers[i]-=dt;
    if(event>=0){eventAge+=dt;if(eventAge>=duration()){eventTimers[event]=period(event);event=-1;}}
-   if(event<0)for(int i=0;i<EventCount;++i)if(eventTimers[i]<=0){event=i;eventAge=0;curiosity=4;break;}
+   if(event<0)for(int i=0;i<EventCount;++i)if(eventTimers[i]<=0){event=i;eventAge=0;curiosity=4;if(event==Vent)seedVent();break;}
    glowTimer-=dt;if(glowTimer<=0){glowLeft=randf(25,45);glowTimer=randf(180,360);}
    glowLeft=fmaxf(0,glowLeft-dt);glow=approach(glow,(glowLeft>0||event==Bloom)?1.f:0.f,dt*.23f);
    mutationLeft=fmaxf(0,mutationLeft-dt);if(mutationLeft==0)mutation=0;
@@ -137,14 +140,12 @@ class Aquarium final:public Animation {
    for(int i=0;i<18;++i){float px=fmodf(500+19.f*i+driftX+9*sinf(t*.26f+i),240.f),py=fmodf(500+47.f*i+driftY+5*cosf(t*.2f+i),240.f);float dist=hypotf(px-fx,py-fy);float a=glow*fmaxf(0,1-dist/55.f);put(px,py,a>.5f?'*':'.',tint(15,40,48,85,240,255,a),.7f+a*.5f,0,false,true);}
    if(glow>.03f)for(const auto& tr:trails)if(tr.age<.85f){float a=glow*(1-tr.age/.85f);put(tr.x,tr.y,':',rgb(12,int(100*a),int(190*a)),scale*.55f,0,false,true);}
  }
- void drawEvent(){if(event<0)return;float u=limit(eventAge/duration(),0,1),px=-45+330*u;
+ void drawEvent(){if(event<0)return;float u=limit(eventAge/duration(),0,1),px=-45+(event==School?370.f:330.f)*u;
    switch(event){
     case Jelly:{float py=80+18*sinf(eventAge*.8f);put(px,py,'O',rgb(85,210,245),3.f,1.7f,false,true);for(int i=0;i<5;++i)for(int j=0;j<3;++j)put(px-13+i*6+3*sinf(eventAge*3+j*.9f+i),py+10+j*7,'~',rgb(85,130,220),.85f,1.2f,false,true);break;}
     case School:for(int i=0;i<6;++i){float xx=px-i*13,yy=52+12*(i%3)+6*sinf(eventAge*3+i);put(xx,yy,'>',rgb(100,190,210),.9f,0,false,true);put(xx-5,yy,')',rgb(80,145,190),.9f,0,false,true);put(xx-10,yy,'<',rgb(70,120,170),.8f,0,false,true);}break;
-    case Vent:for(int i=0;i<18;++i){float yy=235-fmodf(eventAge*37+i*17,230.f);put(120+18*sinf(i*2+yy*.06f)+currentX*.12f,yy,i%3?'o':'O',rgb(70,150,190),.65f+(i%4)*.25f,0,false,true);}break;
-    case Bloom:for(int i=0;i<24;++i){float a=eventAge*.4f+i*2.39996f,r=12+fmodf(i*11.f+eventAge*5,110.f);put(120+r*cosf(a),120+r*sinf(a),'*',rgb(45,150+int(70*sinf(i+eventAge)*sinf(i+eventAge)),220),.8f,0,false,true);}break;
-    case Leviathan:for(int i=0;i<9;++i)put(px+(i-4)*18,110+9*sinf(i*.7f+eventAge),i==0?'>' : i==8?'<' : ')',rgb(12,30,52),4.f,5.f,false,true);break;
-    case Ghost:for(int i=0;i<7;++i)put(px+(i-3)*8,150+9*sinf(eventAge+i*.5f),i==0?'>':i==1?'.':i==6?'<':':',rgb(75,100,125),1.5f,0,false,true);break;
+    case Vent:for(int i=0;i<18;++i){const auto& b=vent[i];float age=eventAge-i*.42f;if(age<0)continue;float yy=246-age*b.speed;if(yy<-8)continue;float xx=b.x+7*sinf(b.phase+age*2.1f)+currentX*.12f;put(xx,yy,i%3?'o':'O',rgb(70,150,190),b.size,0,false,true);}break;
+    case Bloom:{float fade=limit(fminf(eventAge/3.f,(duration()-eventAge)/4.f),0,1);for(int i=0;i<24;++i){float a=eventAge*.4f+i*2.39996f,r=12+fmodf(i*11.f+eventAge*5,110.f);float px=120+r*cosf(a),py=120+r*sinf(a);float edge=limit(fminf(fminf(px,240-px),fminf(py,240-py))/20.f,0,1);float wrapFade=limit(fminf((r-12)/10.f,(122-r)/10.f),0,1);float k=fade*edge*wrapFade;if(k>.02f)put(px,py,'*',rgb(int(45*k),int((150+70*sinf(i+eventAge)*sinf(i+eventAge))*k),int(220*k)),.8f,0,false,true);}break;}
    }
  }
 
@@ -226,6 +227,15 @@ class Aquarium final:public Animation {
      put(cx-(i-(n-1)*.5f)*TEXT_ADVANCE,cy,text.word[i+1],color,TEXT_SCALE,0.f,true);
    put(cx-starX,cy-STAR_RAISE,'*',color,STAR_SCALE,0.f,true);
  }
+ void drawMood(){
+   if(shake>0||shrinking||unconscious||(mood!=Scared&&mood!=Happy))return;
+   float sx,sy;
+   if(text.word&&text.age<text.life){screen(text.x+1.5f*sinf(text.age*3.f),text.y-12.f*text.age,sx,sy);float offset=textHalf(text.word)+12.f;sx+=(sx+offset+10<240?offset:-offset);}
+   else{screen(x,y,sx,sy);sx+=(sx<120?1:-1)*(scale*9+8);sy-=scale*4+9;}
+   sx=limit(sx,13,227);sy=limit(sy,9,231);
+   if(mood==Scared)put(sx,sy,'!',rgb(255,210,110),1.5f,0,true,true);
+   else{put(sx-4,sy,'^',rgb(155,245,220),1.25f,0,true,true);put(sx+4,sy,'^',rgb(155,245,220),1.25f,0,true,true);}
+ }
  void compose(){
    liveCount=0;
    atmosphere();drawEvent();
@@ -252,7 +262,7 @@ class Aquarium final:public Animation {
      if(eyeChar){
        if(shake>0)c='@';
        else if(shrinking||unconscious)c='x';
-       else if(mood==Scared)c='!';else if(mood==Sleepy)c='-';else if(mood==Happy)c='^';else if(mood==Curious)c='O';else if(mutation==2)c='@';else if(mutation==3)c='.';
+       else if(mood==Scared||mood==Happy)c='o';else if(mood==Sleepy)c='-';else if(mood==Curious)c='O';else if(mutation==2)c='@';
      }
      float tailDist=fmaxf(0.f,(i-1.f)/5.f);
      float dy=tailDist*(mood==Scared?7.f:4.f)*sinf(swimPhase-tailDist*3.f);
@@ -268,14 +278,14 @@ class Aquarium final:public Animation {
        s*=1.f+.17f*envelope*sinf(t*39.f+i*2.1f);
        if(eyeChar)dy+=1.5f*envelope*sinf(t*47.f+i*2.3f);
      }
-     if(i>=2&&i<=4&&mutation==2)c='#';if(i>=2&&i<=4&&mutation==3)c=':';
+     if(i>=2&&i<=4&&mutation==2)c='#';
      float light=.78f+.22f*sinf(t*1.3f+i*.7f+x*.045f);uint16_t col=eyeChar?rgb(255,255,245):tint(int(245*light),int(205*light),int(125*light),75,215,255,glow);
-     if(mutation==1&&!eyeChar)col=tint(245,160,90,70,230,255,glow);if(mutation==3)col=rgb(105,145,165);
+     if(mutation==1&&!eyeChar)col=tint(245,160,90,70,230,255,glow);
      put(x+bodyX(i),y+dy,c,col,s);
      if(i==6&&mutation==1)put(x+bodyX(i),y+dy-7,c,col,s*.75f);
      if(i>=2&&i<=4&&mutation==2)put(x+bodyX(i),y+dy+scale*2.4f,':',rgb(50,130,180),s*.65f);
    }
-   drawText();
+   drawText();drawMood();
  }
  void drawBubble(const Bubble& b){
    put(b.x+(2.f+.7f*b.size)*sinf(b.phase+b.age*3.f),b.y,b.large?'O':'o',tint(int(60+b.size*15),int(130+b.size*20),200,170,125,240,glow),b.size);
@@ -291,7 +301,7 @@ class Aquarium final:public Animation {
 
  void spawnFood(){for(auto& f:food)if(!f.active){float wx=randf(30,210),lo,hi;if(!slice(wx,12,lo,hi))return;f={wx,lo+2.f,randf(1.0f,1.85f),true,random(0,3)==0,random(0,100)<2};curiosity=3;return;}}
  public:
- bool begin() override {Serial.println("Cyber Aquarium v0.96 | ecosystem | food 16-22 s");Serial.printf("IMU status: %s | WHO_AM_I=0x%02X | axes=%d,%d | last a=(%.3f,%.3f,%.3f) g\n",imuStatus,imuID,AQUARIUM_IMU_X_AXIS,AQUARIUM_IMU_Y_AXIS,lastAccel[0],lastAccel[1],lastAccel[2]);for(int i=0;i<EventCount;++i)eventTimers[i]=period(i);for(int i=0;i<3;++i){plantSeed[i]=randf(0,TAU);plantLife[i]=randf(45,100);}for(auto& tr:trails)tr.age=10;updateGravity(0.f,true);compose();snapshot();return true;}
+ bool begin() override {Serial.println("Cyber Aquarium v0.99 | ecosystem | food 16-22 s");Serial.printf("IMU status: %s | WHO_AM_I=0x%02X | axes=%d,%d | last a=(%.3f,%.3f,%.3f) g\n",imuStatus,imuID,AQUARIUM_IMU_X_AXIS,AQUARIUM_IMU_Y_AXIS,lastAccel[0],lastAccel[1],lastAccel[2]);for(int i=0;i<EventCount;++i)eventTimers[i]=period(i);for(int i=0;i<3;++i){plantSeed[i]=randf(0,TAU);plantLife[i]=randf(45,100);}for(auto& tr:trails)tr.age=10;updateGravity(0.f,true);compose();snapshot();return true;}
  void update(float dt) override {
    dt=fmaxf(0.f,fminf(dt,.1f));t=fmodf(t+dt,TAU*100.f);
    updateGravity(dt);ecology(dt);swimPhase=wrap(swimPhase+dt*(mood==Scared?15.f:mood==Happy?11.f:mood==Sleepy?2.f:7.f));
@@ -350,7 +360,7 @@ class Aquarium final:public Animation {
        const float reach=headRadius+3.5f*f.size;
        if(dx*dx+dy*dy<=reach*reach){
          f.active=false;hunger=fmaxf(0,hunger-.23f);joy=4;
-         if(f.golden||random(0,100)<2){mutation=1+random(0,3);mutationLeft=randf(45,90);glowLeft=fmaxf(glowLeft,15.f);}
+         if(f.golden||random(0,100)<2){mutation=1+random(0,2);mutationLeft=randf(45,90);glowLeft=fmaxf(glowLeft,15.f);}
          // Keep stages 0–5; the sixth pellet targets stage 8 directly.
          meals=(meals==5)?MEALS_TO_GROW:meals+1;
          if(meals==MEALS_TO_GROW)finalGrowSpeed=(MAX_SCALE-scale)/FINAL_GROW_SECONDS;

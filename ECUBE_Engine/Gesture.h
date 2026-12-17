@@ -9,10 +9,10 @@ constexpr uint32_t OMNI_EXIT_HOLD_MS=1500;
 constexpr float OMNI_TILT_DEG=16.f;
 class Gesture {
  public:
- enum Event {None,Left,Right,Enter,Exit,Pet,SnowTilt};
+ enum Event {None,Left,Right,Enter,Exit,Pet,SnowTilt,GiftThrow};
  void reset(){armed=false;candidate=None;sampled=false;tiltLatched=false;forwardHeld=false;}
  float snowAngle()const{return directionAngle;}
- Event poll(bool menu,bool valid,float pitch,float roll,float /*yaw*/,uint32_t now,bool petMode=false,bool snowMode=false){
+ Event poll(bool menu,bool valid,float pitch,float roll,float /*yaw*/,uint32_t now,bool petMode=false,bool snowMode=false,bool santaMode=false){
   bool gap=sampled&&uint32_t(now-last)>150;last=now;sampled=true;
   if(!valid||gap){reset();return None;}
   bool neutral=fabsf(pitch)<12&&fabsf(roll)<12;
@@ -42,10 +42,11 @@ class Gesture {
    else if(fabsf(roll)<15&&pitch>=COVER_ENTER_DEG)e=Enter;
   }else{
    if(fabsf(roll)<15&&pitch<=-COVER_EXIT_DEG)e=Exit;
+   else if(santaMode&&fabsf(roll)<15&&pitch>=COVER_ENTER_DEG)e=GiftThrow;
   }
   if(e!=candidate){candidate=e;since=now;return None;}
   if(e!=None&&uint32_t(now-since)>=COVER_HOLD_MS){
-   since=now;if(e==Enter||e==Exit||e==Pet)reset();return e;
+   since=now;if(e==Enter||e==Exit||e==Pet||e==GiftThrow)reset();return e;
   }return None;
  }
  private:

@@ -66,7 +66,7 @@ void logOtaSchedule(){
  if(schedule.usesWallClock()){
   time_t t=(time_t)(schedule.deadline()+28800);struct tm local={};char stamp[32]={};
   if(gmtime_r(&t,&local)&&strftime(stamp,sizeof stamp,"%Y-%m-%d %H:%M:%S",&local))Serial.printf("OTA: next check Taiwan %s (UTC+8)\n",stamp);
- }else Serial.printf("OTA: clock unavailable; next check at uptime %lld s\n",(long long)schedule.deadline());
+ }else Serial.println("OTA: clock unavailable; scheduled checks paused until time sync");
 }
 char firmwareMessage[120]="Automatic updates enabled; check for latest release";
 bool prepareInstall(){
@@ -534,7 +534,9 @@ bool settingsLowHeat(){return cfg.lowHeat!=0;}
 void settingsBootCheck(bool resumePending){
  int64_t started=monotonicSeconds();bool protectedBoot=otaSafetyTrial()||otaSafetyRecovery()||resumePending;bool ok=!protectedBoot&&firmwareBootCheck(cfg.ssid,cfg.pass);
  if(protectedBoot){bootLine(resumePending?"[INFO] OTA scene restore":"[INFO] OTA health / safe mode",rgb(255,180,70));snprintf(firmwareMessage,sizeof firmwareMessage,"OTA deferred during health check / scene restore / safe mode");}
- schedule.boot(ok,networkClockUsable(),time(nullptr),started);
+ const auto result=protectedBoot?OtaSchedule::BootResult::Skipped:ok?OtaSchedule::BootResult::Success:OtaSchedule::BootResult::Failed;
+ Serial.printf("OTA: boot check %s\n",protectedBoot?"SKIPPED":ok?"SUCCESS":"FAILED");
+ schedule.boot(result,networkClockUsable(),time(nullptr),started);
  logOtaSchedule();
  if(ok)snprintf(firmwareMessage,sizeof firmwareMessage,"Firmware up to date (v%s)",ECUBE_VERSION);
  else if(!protectedBoot)snprintf(firmwareMessage,sizeof firmwareMessage,"%s",firmwareCheckStatus());
@@ -550,7 +552,7 @@ void settingsDailyCheck(int currentScene){
  if(wasWall!=schedule.usesWallClock()||oldDue!=schedule.deadline())logOtaSchedule();
  if(!due)return;
  schedule.start(now,mono);
- Serial.println("OTA: scheduled check");
+ Serial.printf("OTA: scheduled check (%s)\n",schedule.isRetry()?"00:05 RETRY":"00:00 DAILY");
  if(!launchFirmwareJob(2,currentScene)){schedule.finish(false,valid,now,mono);logOtaSchedule();}
 }
 bool settingsInstallRequested(){return installRequested.load();}

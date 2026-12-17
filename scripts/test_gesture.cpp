@@ -40,5 +40,9 @@ int main(){
  g=Gesture();t=0;auto snow=[&](float p,float r){t+=25;return g.poll(false,true,p,r,0,t,false,true);};snow(0,0);
  for(int j=0;j<16;++j)assert(snow(-30,0)==E::None);assert(snow(-30,0)==E::SnowTilt);
  for(int j=0;j<43;++j)assert(snow(-30,0)==E::None);assert(snow(-30,0)==E::Exit);
+ g=Gesture();t=0;auto santa=[&](float p,float r){t+=25;return g.poll(false,true,p,r,0,t,false,false,true);};santa(0,0);
+ for(int j=0;j<16;++j)assert(santa(25,0)==E::None);assert(santa(25,0)==E::GiftThrow);
+ for(int j=0;j<40;++j)assert(santa(25,0)==E::None);santa(0,0);
+ for(int j=0;j<16;++j)assert(santa(-25,0)==E::None);assert(santa(-25,0)==E::Exit);
  puts("Gesture: 16 degree browse, 400 ms hold, no cooldown, direction changes, neutral gate and timer wrap passed");
 }

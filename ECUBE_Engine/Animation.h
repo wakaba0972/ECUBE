@@ -8,6 +8,7 @@ class Animation { public:
  virtual ~Animation()=default;
  virtual bool begin()=0;
  virtual void tilt(float /*angle*/) {} // main loop: radians, 0 right, +pi/2 back
+ virtual void throwGift() {} // main-loop interaction
  virtual void pet() {} // main loop, before worker starts
  virtual void update(float dt)=0;
  virtual void snapshot()=0; // only called after update and DMA finish
