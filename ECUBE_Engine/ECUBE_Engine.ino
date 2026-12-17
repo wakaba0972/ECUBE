@@ -62,7 +62,7 @@ Gesture::Event input(){
 }
 void setup(){
   Serial.begin(115200);delay(300);
-  Serial.println("Engine build: 0.94-web-ui-only");
+  Serial.println("Engine build: 0.95-snowman-360");
   Serial.printf("BOOT reset reason=%d (brownout=%d panic=%d task_wdt=%d)\n", int(esp_reset_reason()), int(ESP_RST_BROWNOUT), int(ESP_RST_PANIC), int(ESP_RST_TASK_WDT));
   Serial.flush();
   otaSafetyBoot();
@@ -134,7 +134,7 @@ void loop(){
  if(settingsNavigationLocked()||otaSafetyTrial()){gestures.reset();event=Gesture::None;}
  if(event!=Gesture::None){
   if(menuOpen){if(event==Gesture::Left||event==Gesture::Right)moveMenu(event==Gesture::Right?1:-1);else if(event==Gesture::Enter){animateCover(true);selectAnimation(indexNow);}}
-  else if(active&&(event==Gesture::SnowLeft||event==Gesture::SnowRight||event==Gesture::SnowBack)){active->tilt(event==Gesture::SnowLeft?-1:event==Gesture::SnowRight?1:0);}
+  else if(active&&event==Gesture::SnowTilt){active->tilt(gestures.snowAngle());}
   else if(event==Gesture::Pet&&active){active->pet();}
   else if(event==Gesture::Exit){openMenu(indexNow);animateCover(false);}
   else if(event==Gesture::Left||event==Gesture::Right){ // Serial navigation convenience; app tilt itself never switches.

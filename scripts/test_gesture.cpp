@@ -28,6 +28,17 @@ int main(){
   assert(dog(0,0)==E::None);
   for(int i=0;i<16;++i)assert(dog(-25,0)==E::None);assert(dog(-25,0)==E::Exit);
  }
- for(int dir=-1;dir<=1;++dir){g=Gesture();t=0;auto snow=[&](float p,float r){t+=25;return g.poll(false,true,p,r,0,t,false,true);};snow(0,0);float p=dir==0?25:0,r=dir*16;for(int i=0;i<16;++i)assert(snow(p,r)==E::None);assert(snow(p,r)==(dir<0?E::SnowLeft:dir>0?E::SnowRight:E::SnowBack));for(int i=0;i<40;++i)assert(snow(p,r)==E::None);snow(0,0);for(int i=0;i<16;++i)assert(snow(-25,0)==E::None);assert(snow(-25,0)==E::Exit);}
+ // All 16 azimuths including front; no repeat until neutral. Pure forward
+ // has a separate 1500 ms exit timer, without changing other apps.
+ for(int i=0;i<16;++i){g=Gesture();t=0;auto snow=[&](float p,float r){t+=25;return g.poll(false,true,p,r,0,t,false,true);};snow(0,0);
+  float a=i*6.28318530718f/16, p=atanf(.60f*sinf(a))*57.29578f,r=atanf(.60f*cosf(a))*57.29578f;
+  for(int j=0;j<16;++j)assert(snow(p,r)==E::None);assert(snow(p,r)==E::SnowTilt);
+  assert(fabsf(remainderf(g.snowAngle()-a,6.28318530718f))<.0001f);
+  for(int j=0;j<20;++j)assert(snow(p,r)==E::None);
+  snow(0,0);for(int j=0;j<16;++j)assert(snow(p,r)==E::None);assert(snow(p,r)==E::SnowTilt);
+ }
+ g=Gesture();t=0;auto snow=[&](float p,float r){t+=25;return g.poll(false,true,p,r,0,t,false,true);};snow(0,0);
+ for(int j=0;j<16;++j)assert(snow(-30,0)==E::None);assert(snow(-30,0)==E::SnowTilt);
+ for(int j=0;j<43;++j)assert(snow(-30,0)==E::None);assert(snow(-30,0)==E::Exit);
  puts("Gesture: 16 degree browse, 400 ms hold, no cooldown, direction changes, neutral gate and timer wrap passed");
 }

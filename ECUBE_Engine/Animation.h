@@ -7,7 +7,7 @@ inline uint16_t rgb(int r,int g,int b){return ((r&248)<<8)|((g&252)<<3)|(b>>3);}
 class Animation { public:
  virtual ~Animation()=default;
  virtual bool begin()=0;
- virtual void tilt(int /*direction*/) {} // main loop: -1 left, 0 back, +1 right
+ virtual void tilt(float /*angle*/) {} // main loop: radians, 0 right, +pi/2 back
  virtual void pet() {} // main loop, before worker starts
  virtual void update(float dt)=0;
  virtual void snapshot()=0; // only called after update and DMA finish

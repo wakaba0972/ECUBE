@@ -113,10 +113,10 @@ int main(){verifyScreen();
  fresh->update(.35f);fresh->snapshot();assert(outerPink(catFrame())>0);
  delete fresh;cat=saved;
  delete cat;
- for(int dir=-1;dir<=1;++dir){Animation* snow=makeSnowman();assert(snow&&snow->begin());cat=snow;snow->snapshot();Frame start=catFrame();snow->tilt(dir);snow->update(.1f);assert(catFrame()==start);snow->snapshot();assert(catFrame()!=start);for(int i=0;i<120;++i){snow->update(.1f);snow->snapshot();catFrame();}delete snow;}
+ for(int dir=0;dir<8;++dir){Animation* snow=makeSnowman();assert(snow&&snow->begin());cat=snow;snow->snapshot();Frame start=catFrame();snow->tilt(dir*6.28318530718f/8);snow->update(.1f);assert(catFrame()==start);snow->snapshot();assert(catFrame()!=start);for(int i=0;i<120;++i){snow->update(.1f);snow->snapshot();catFrame();}delete snow;}
  Animation* ice=makeIceCrystal();assert(ice&&ice->begin());cat=ice;ice->snapshot();Frame iceStart=catFrame();ice->update(.4f);assert(catFrame()==iceStart);ice->snapshot();assert(catFrame()!=iceStart);for(int i=0;i<60;++i){ice->update(.1f);ice->snapshot();catFrame();}delete ice;
  puts("Ice Crystal: rotation, snapshot and strip bounds passed");
- puts("Snowman: three directions, full cycle, snapshot and strip bounds passed");puts("Gift Dog animation: full loop, snapshot isolation and strip bounds passed");
+ puts("Snowman: eight azimuths, full cycle, snapshot and strip bounds passed");puts("Gift Dog animation: full loop, snapshot isolation and strip bounds passed");
  puts("Cover Flow renderer: nine covers, both directions, reordered slots, zoom, determinism and strip bounds passed");
 }
 ''')
