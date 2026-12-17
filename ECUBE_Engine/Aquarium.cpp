@@ -133,9 +133,8 @@ class Aquarium final:public Animation {
  }
  uint16_t tint(int r,int g,int b,int R,int G,int B,float a)const{return rgb(int(r+(R-r)*a),int(g+(G-g)*a),int(b+(B-b)*a));}
  void atmosphere(){
-   // Sparse glyph-based caustics and rays: black remains the dominant background.
+   // Sparse bottom caustics: black remains the dominant background.
    for(int i=0;i<12;++i){float px=10+i*20.f,py=225+5*sinf(px*.07f+t*1.3f);put(px,py,'~',rgb(8,24+int(12*sinf(t+px)),48),1.5f,.65f,false,true);}
-   for(int i=0;i<8;++i){float py=10+i*9.f;float px=75+25*sinf(t*.15f)+py*.32f;put(px,py,'/',rgb(5,16,29),1.3f,1.9f,false,true);}
    float fx,fy;screen(x,y,fx,fy);
    for(int i=0;i<18;++i){float px=fmodf(500+19.f*i+driftX+9*sinf(t*.26f+i),240.f),py=fmodf(500+47.f*i+driftY+5*cosf(t*.2f+i),240.f);float dist=hypotf(px-fx,py-fy);float a=glow*fmaxf(0,1-dist/55.f);put(px,py,a>.5f?'*':'.',tint(15,40,48,85,240,255,a),.7f+a*.5f,0,false,true);}
    if(glow>.03f)for(const auto& tr:trails)if(tr.age<.85f){float a=glow*(1-tr.age/.85f);put(tr.x,tr.y,':',rgb(12,int(100*a),int(190*a)),scale*.55f,0,false,true);}
@@ -229,12 +228,12 @@ class Aquarium final:public Animation {
  }
  void drawMood(){
    if(shake>0||shrinking||unconscious||(mood!=Scared&&mood!=Happy))return;
-   float sx,sy;
-   if(text.word&&text.age<text.life){screen(text.x+1.5f*sinf(text.age*3.f),text.y-12.f*text.age,sx,sy);float offset=textHalf(text.word)+12.f;sx+=(sx+offset+10<240?offset:-offset);}
-   else{screen(x,y,sx,sy);sx+=(sx<120?1:-1)*(scale*9+8);sy-=scale*4+9;}
-   sx=limit(sx,13,227);sy=limit(sy,9,231);
-   if(mood==Scared)put(sx,sy,'!',rgb(255,210,110),1.5f,0,true,true);
-   else{put(sx-4,sy,'^',rgb(155,245,220),1.25f,0,true,true);put(sx+4,sy,'^',rgb(155,245,220),1.25f,0,true,true);}
+   // Anchor in the fish's world coordinates, above and ahead of its mouth.
+   // Use the same projection and glyph rotation as the fish itself.
+   const float cx=mouthX()+dir*(scale*2.f+9.f);
+   const float cy=mouthY()-scale*3.8f-9.f;
+   if(mood==Scared)put(cx,cy,'!',rgb(255,210,110),1.5f,0,true);
+   else{put(cx-4,cy,'^',rgb(155,245,220),1.25f,0,true);put(cx+4,cy,'^',rgb(155,245,220),1.25f,0,true);}
  }
  void compose(){
    liveCount=0;

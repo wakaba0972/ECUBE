@@ -38,6 +38,15 @@ int main(){Aquarium a;assert(a.begin());auto initial=draw(a);a.update(.1f);asser
  for(int m=1;m<=2;++m){a.mutation=m;a.mutationLeft=50;a.update(.1f);a.snapshot();draw(a);assert(a.mutation==m);}
  a.mutationLeft=.01f;a.update(.1f);assert(a.mutation==0);
  a.shake=0;a.shrinking=false;a.unconscious=false;a.mutation=0;a.scale=BASE_SCALE;a.mood=Aquarium::Scared;a.liveCount=0;a.drawMood();assert(a.liveCount==1&&a.live[0].c=='!');a.mood=Aquarium::Happy;a.liveCount=0;a.drawMood();assert(a.liveCount==2&&a.live[0].c=='^'&&a.live[1].c=='^');
+ // Emotion glyph centers follow the mouth in both directions and rotate with gravity.
+ a.text.word="*phew*";a.text.age=0;a.text.life=5;
+ for(int dir:{-1,1})for(float theta:{0.f,.7f,-1.2f,2.8f}){
+  a.dir=dir;a.angle=theta;a.cs=cosf(theta);a.sn=sinf(theta);a.x=120;a.y=110;
+  for(int k=0;k<2;++k){a.mood=k?Aquarium::Happy:Aquarium::Scared;a.liveCount=0;a.drawMood();assert(a.liveCount==(k?2:1));
+   float cx=a.mouthX()+dir*(a.scale*2+9),cy=a.mouthY()-a.scale*3.8f-9;
+   for(int j=0;j<a.liveCount;++j){auto g=a.live[j];float sx,sy;a.screen(cx+(k?(j?4:-4):0),cy,sx,sy);assert(fabsf(g.x+g.w*.5f-sx)<=.51f);assert(fabsf(g.y+g.h*.5f-sy)<=.51f);assert(fabsf(g.angle-theta)<.001f);}}
+ }
+ a.text.word=nullptr;a.angle=0;a.cs=1;a.sn=0;a.liveCount=0;a.atmosphere();for(int i=0;i<a.liveCount;++i)assert(a.live[i].c!='/');
  a.fear=2;a.update(.1f);assert(a.mood==Aquarium::Scared);a.fear=0;a.joy=2;a.update(.1f);assert(a.mood==Aquarium::Happy);a.joy=0;a.curiosity=2;a.update(.1f);assert(a.mood==Aquarium::Curious);a.curiosity=0;a.hunger=0;a.fatigue=1;a.update(.1f);assert(a.mood==Aquarium::Sleepy);
  imuOK=referenced=true;lastGyro[0]=160; a.update(.1f);assert(fabsf(a.currentX)>0);lastGyro[0]=0;for(int i=0;i<60;++i)a.update(.1f);assert(fabsf(a.currentX)<.01f);
  for(int i=0;i<3;++i)a.plantLife[i]=0;a.update(.1f);for(auto& l:a.leaves)assert(l.active);
