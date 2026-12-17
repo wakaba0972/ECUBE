@@ -62,7 +62,7 @@ Gesture::Event input(){
 }
 void setup(){
   Serial.begin(115200);delay(300);
-  Serial.println("Engine build: 0.95-snowman-360");
+  Serial.println("Engine build: 0.96-cyber-ecosystem");
   Serial.printf("BOOT reset reason=%d (brownout=%d panic=%d task_wdt=%d)\n", int(esp_reset_reason()), int(ESP_RST_BROWNOUT), int(ESP_RST_PANIC), int(ESP_RST_TASK_WDT));
   Serial.flush();
   otaSafetyBoot();

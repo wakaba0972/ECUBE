@@ -17,6 +17,7 @@ jobs:
           python scripts/test_ota_safety.py
           python scripts/test_ota_resume.py
           python scripts/test_coverflow.py
+          python scripts/test_aquarium.py
           python scripts/test_nvs_settings.py
           python scripts/test_lan_access.py
           g++ -std=c++11 scripts/test_gesture.cpp -o /tmp/ecube-gesture && /tmp/ecube-gesture
